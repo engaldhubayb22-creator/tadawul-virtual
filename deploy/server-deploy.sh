@@ -42,6 +42,20 @@ BOT_INTERVAL_MS=1000
 ENV
 fi
 
+# The server's health before anything is built, so a stuck deploy still tells us why.
+echo "==> Server health"
+uptime || true
+free -m | sed -n 1,3p || true
+df -h / | tail -1 || true
+docker ps --format '{{.Names}}: {{.Status}}' 2>/dev/null || true
+timeout 60 "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -At -c "
+  SELECT 'database ' || pg_size_pretty(pg_database_size('tadawul'));
+  SELECT 'table ' || relname || ' ' || pg_size_pretty(pg_total_relation_size(oid)) || ', about ' || reltuples::bigint || ' rows'
+    FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY pg_total_relation_size(oid) DESC LIMIT 6;
+  SELECT 'query ' || state || ' ' || (now() - query_start) || ' ' || left(query, 90) FROM pg_stat_activity
+    WHERE state <> 'idle' AND pid <> pg_backend_pid() ORDER BY query_start LIMIT 8;" 2>&1 || true
+timeout 20 "${COMPOSE[@]}" logs --tail 8 engine bot 2>&1 | cut -c1-260 || true
+
 echo "==> Building and starting"
 "${COMPOSE[@]}" up -d --build --remove-orphans
 
@@ -58,8 +72,7 @@ for _ in $(seq 1 30); do
     "${COMPOSE[@]}" logs --tail 12 engine bot scheduler 2>&1 | cut -c1-300 || true
     echo "==> Market state"
     "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -At -c "
-      SELECT 'trades ' || count(*) || ', last ' || max(executed_at) FROM trades;
-      SELECT 'orders ' || count(*) FROM orders;
+      SELECT 'last trade ' || max(executed_at) FROM trades;
       SELECT 'day ' || trade_date || ': ' || count(*) || ' companies, ' || count(close) || ' closed' FROM daily_stats GROUP BY trade_date ORDER BY trade_date DESC LIMIT 4;
       SELECT 'setting ' || key || ' = ' || value FROM settings WHERE key LIKE 'day_roll%';
       SELECT 'running ' || (now() - query_start) || ' ' || left(query, 80) FROM pg_stat_activity WHERE state <> 'idle' AND now() - query_start > interval '5 seconds';" || true
