@@ -35,7 +35,12 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          # A busy server can take a while to answer.
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 30 -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null && [ -s ~/.ssh/known_hosts ] && break
+            echo "server did not answer on SSH, attempt $attempt"; sleep 10
+          done
+          [ -s ~/.ssh/known_hosts ] || { echo "::error::The server does not answer on SSH."; exit 1; }
 
       - name: Copy the code
         run: |
