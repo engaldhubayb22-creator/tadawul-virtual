@@ -213,6 +213,8 @@ onMounted(async () => {
       <h3>{{ g.title }}</h3>
       <button v-for="p in g.items" :key="p.id" :class="{ on: page === p.id }" @click="page = p.id">{{ p.label }}</button>
     </div>
+    <!-- The chart library's licence asks for this credit when its logo is hidden. -->
+    <a class="credit" href="https://www.tradingview.com/" target="_blank" rel="noopener">الرسوم البيانية: TradingView Lightweight Charts™</a>
   </nav>
   <div class="content">
 

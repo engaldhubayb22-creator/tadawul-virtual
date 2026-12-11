@@ -51,7 +51,7 @@ function draw() {
   if (!chart) {
     chart = createChart(el.value, {
       autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: '#7d8a99', fontFamily: 'inherit' },
+      layout: { background: { color: 'transparent' }, textColor: '#7d8a99', fontFamily: 'inherit', attributionLogo: false },
       grid: { vertLines: { color: '#1a222d' }, horzLines: { color: '#1a222d' } },
       rightPriceScale: { borderColor: '#1e2733' },
       timeScale: { borderColor: '#1e2733', secondsVisible: false },
