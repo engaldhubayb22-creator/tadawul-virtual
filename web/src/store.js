@@ -15,6 +15,7 @@ export const state = reactive({
   user: null,
   balances: { cash: 0, reserved: 0 },
   market: { open: '10:00', close: '22:00', timezone: 'Asia/Riyadh' },
+  indexBase: 1000000, // what the general index reads at the listing prices, x 100
   companies: {}, // by symbol
   symbols: [],
   selected: '',
@@ -109,6 +110,7 @@ export async function api(method, path, body) {
 export async function loadMarket() {
   const data = await api('GET', '/market')
   state.market = data.market
+  state.indexBase = data.index_base || 1000000
   for (const c of data.companies) {
     const old = state.companies[c.symbol]
     state.companies[c.symbol] = { ...c, dir: old?.dir || '', flash: old?.flash || 0 }

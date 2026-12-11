@@ -152,7 +152,7 @@ class Brain
             GROUP BY company_id, b
             ON CONFLICT (company_id, width, bucket) DO UPDATE
             SET open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close, volume = EXCLUDED.volume
-            SQL, [$since ?? '1970-01-01 00:00:00+00']);
+            SQL, [$since ?? now()->subDays(90)->toIso8601String()]);   // older bars are never read
     }
 
     /** The newest $limit bars per company, oldest first. @return array<int, list<object>> */

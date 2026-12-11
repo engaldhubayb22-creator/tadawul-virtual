@@ -14,6 +14,12 @@ import {
 } from './store'
 
 const rows = computed(() => state.symbols.map((s) => state.companies[s]))
+// The market list, narrowed by what is typed in its search box.
+const find = ref('')
+const listed = computed(() => {
+  const q = find.value.trim()
+  return q ? rows.value.filter((c) => c && (c.name.includes(q) || c.symbol.includes(q))) : rows.value
+})
 const current = computed(() => state.companies[state.selected] || null)
 
 // The index moves with every tick: free float x last price over free float x
@@ -24,7 +30,7 @@ const index = computed(() => {
     if (!c || c.status !== 'trading' || !c.free_float) continue
     now += c.free_float * c.last; prev += c.free_float * (c.prev_close ?? c.last); base += c.free_float * c.base_price
   }
-  return base ? { value: (now / base) * 10000, change: prev ? ((now - prev) / prev) * 100 : 0 } : null
+  return base ? { value: (now / base) * (state.indexBase / 100), change: prev ? ((now - prev) / prev) * 100 : 0 } : null
 })
 const big = (h) => {
   if (h == null) return '—'
@@ -214,7 +220,7 @@ onMounted(async () => {
       <button v-for="p in g.items" :key="p.id" :class="{ on: page === p.id }" @click="page = p.id">{{ p.label }}</button>
     </div>
     <!-- The chart library's licence asks for this credit when its logo is hidden. -->
-    <a class="credit" href="https://www.tradingview.com/" target="_blank" rel="noopener">الرسوم البيانية: TradingView Lightweight Charts™</a>
+    <a class="credit" href="https://www.tradingview.com/" target="_blank" rel="noopener" dir="ltr">Charts: TradingView</a>
   </nav>
   <div class="content">
 
@@ -237,10 +243,11 @@ onMounted(async () => {
   <main v-else-if="page === 'market'" class="grid">
     <!-- watchlist -->
     <section class="panel list">
+      <input v-if="rows.length > 12" v-model="find" class="find" placeholder="ابحث باسم الشركة أو الرمز" />
       <table>
         <thead><tr><th>السهم</th><th>آخر سعر</th><th>التغير</th><th class="hide-s">الحجم</th></tr></thead>
         <tbody>
-          <tr v-for="c in rows" :key="c.symbol" :class="{ sel: c.symbol === state.selected }" @click="select(c.symbol)">
+          <tr v-for="c in listed" :key="c.symbol" :class="{ sel: c.symbol === state.selected }" @click="select(c.symbol)">
             <td><b>{{ c.name }}</b><small class="num">{{ c.symbol }}</small></td>
             <td class="num"><span :key="c.flash" class="px" :class="[c.flash ? 'flash-' + c.dir : '', c.change > 0 ? 'up' : c.change < 0 ? 'down' : '']">
               {{ money(c.last) }}<i v-if="c.dir" class="arrow">{{ c.dir === 'up' ? '▲' : '▼' }}</i></span></td>

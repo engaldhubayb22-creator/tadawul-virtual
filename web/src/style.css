@@ -73,6 +73,7 @@ th { position: sticky; top: 0; background: var(--panel); color: var(--muted); fo
 td { padding: 7px 8px; border-bottom: 1px solid #161d27; white-space: nowrap; }
 .list tbody tr, .account tbody tr { cursor: pointer; }
 .list tbody tr:hover { background: #161e29; }
+.list .find { position: sticky; top: 0; z-index: 1; width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 9px 12px; background: var(--panel); }
 tr.sel { background: #18222f; box-shadow: inset 3px 0 0 var(--accent); }
 td small { display: block; color: var(--muted); font-size: 11px; }
 .px { display: inline-block; padding: 1px 6px; border-radius: 4px; }
@@ -355,5 +356,5 @@ button.danger { color: #fff; background: var(--down); border-color: var(--down);
 }
 @media (prefers-reduced-motion: reduce) { .flash-up, .flash-down, .fresh { animation-duration: .01s; } }
 
-.menu .credit { margin-top: auto; padding: 10px 12px; font-size: 11px; color: var(--muted); text-decoration: none; opacity: .7; }
+.menu .credit { display: block; margin-top: 14px; padding: 6px 10px; font-size: 11px; color: var(--muted); text-decoration: none; opacity: .7; }
 .menu .credit:hover { opacity: 1; }

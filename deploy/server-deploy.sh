@@ -66,6 +66,15 @@ for _ in $(seq 1 30); do
   if curl -fsS -o /dev/null "http://localhost:$port/"; then
     "${COMPOSE[@]}" ps
     docker image prune -f >/dev/null
+    # One-time: move the market onto the real Saudi companies and their
+    # history. The engine must not be running while the books are emptied.
+    if "${COMPOSE[@]}" exec -T api php artisan market:real-history --pending >/dev/null 2>&1; then
+      echo "==> Loading the real market history (once)"
+      "${COMPOSE[@]}" stop engine bot feed
+      "${COMPOSE[@]}" exec -T api php -d memory_limit=1G artisan market:real-history || echo "==> The history load failed; the old market is untouched"
+      "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -c "VACUUM ANALYZE candles, daily_stats, positions, companies" || true
+      "${COMPOSE[@]}" start engine feed bot
+    fi
     # A look at the market after each deploy: is the engine running, and which days exist.
     sleep 20
     echo "==> Engine and bot, last lines"

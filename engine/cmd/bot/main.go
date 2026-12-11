@@ -113,6 +113,7 @@ func main() {
 	}
 
 	skipped := 0
+	cycle := 0
 	ticker := time.NewTicker(time.Duration(interval) * time.Millisecond)
 	defer ticker.Stop()
 	log.Printf("bot running, cycle every %d ms", interval)
@@ -139,9 +140,19 @@ func main() {
 			log.Printf("load: %v", err)
 			continue
 		}
-		for _, s := range syms {
+		// With hundreds of companies, quoting all of them every cycle would
+		// flood the engine: take about ten a cycle, each in its turn.
+		turns := len(syms) / 10
+		if turns < 1 {
+			turns = 1
+		}
+		cycle++
+		for i, s := range syms {
 			if _, ok := base[s.id]; !ok {
 				base[s.id] = s.inventory
+			}
+			if (i+cycle)%turns != 0 {
+				continue
 			}
 			if !on || !s.cfg.Enabled {
 				// Paused globally or for this company: keep pulling on every

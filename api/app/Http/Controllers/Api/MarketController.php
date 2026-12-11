@@ -21,7 +21,7 @@ class MarketController extends Controller
             SELECT c.symbol, c.name, s.name AS sector, c.status, c.tick_size, c.ref_price,
                    c.shares_outstanding, c.founder_shares, c.par_value, c.equity, c.net_income,
                    d.prev_close, d.low_limit, d.high_limit, d.volume,
-                   COALESCE(t.price, d.prev_close) AS last
+                   COALESCE(t.price, d.close, d.prev_close) AS last
             FROM companies c
             LEFT JOIN sectors s ON s.id = c.sector_id
             LEFT JOIN LATERAL (
@@ -55,7 +55,8 @@ class MarketController extends Controller
         }, $rows);
 
         return response()->json([
-            'index' => self::indexOf($companies, null),
+            'index' => self::indexOf($companies, null, (int) (Ledger::setting('index_base') ?: 1000000)),
+            'index_base' => (int) (Ledger::setting('index_base') ?: 1000000),
             'sectors' => array_map(
                 fn ($sector) => ['name' => $sector] + self::indexOf($companies, $sector),
                 array_values(array_unique(array_filter(array_column($companies, 'sector'))))
@@ -94,13 +95,14 @@ class MarketController extends Controller
     }
 
     /**
-     * Free-float weighted index, base 10,000 at the listing prices:
-     * 10,000 x sum(float x last) / sum(float x listing price).
+     * Free-float weighted index: scale x sum(float x last) / sum(float x listing price).
+     * The scale is 10,000 unless the index_base setting says otherwise (the
+     * general index starts where the real one closed).
      * $sector limits it to one sector.
      *
      * @return array{value:int,change_bps:int} value is multiplied by 100
      */
-    private static function indexOf(array $companies, ?string $sector): array
+    private static function indexOf(array $companies, ?string $sector, int $scale = 1000000): array
     {
         $now = $prev = $base = 0;
         foreach ($companies as $c) {
@@ -112,11 +114,11 @@ class MarketController extends Controller
             $base += $c['free_float'] * $c['base_price'];
         }
         if ($base === 0) {
-            return ['value' => 1000000, 'change_bps' => 0];
+            return ['value' => $scale, 'change_bps' => 0];
         }
 
         return [
-            'value' => (int) round($now / $base * 1000000),
+            'value' => (int) round($now / $base * $scale),
             'change_bps' => $prev > 0 ? (int) round(($now - $prev) / $prev * 10000) : 0,
         ];
     }
