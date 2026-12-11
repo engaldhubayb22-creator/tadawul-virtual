@@ -194,6 +194,9 @@ CREATE TABLE trades (
 CREATE INDEX trades_company_time ON trades (company_id, executed_at DESC);
 CREATE INDEX trades_buy_user     ON trades (buy_user_id, id);
 CREATE INDEX trades_sell_user    ON trades (sell_user_id, id);
+-- Deleting an order checks that no trade points at it.
+CREATE INDEX trades_buy_order    ON trades (buy_order_id);
+CREATE INDEX trades_sell_order   ON trades (sell_order_id);
 
 CREATE TABLE positions (
     user_id      BIGINT NOT NULL REFERENCES users (id),

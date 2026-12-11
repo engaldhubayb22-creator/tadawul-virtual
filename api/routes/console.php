@@ -15,3 +15,6 @@ Artisan::command('inspire', function () {
 
 // Closing the trading day by hand, when the admin asked for it.
 \Illuminate\Support\Facades\Schedule::command('market:roll-day')->everyMinute()->withoutOverlapping();
+
+// The bots' dead orders, removed a slice at a time so the table stays small.
+\Illuminate\Support\Facades\Schedule::command('orders:prune')->everyMinute()->withoutOverlapping();
