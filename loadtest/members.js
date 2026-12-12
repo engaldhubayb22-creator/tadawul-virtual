@@ -14,6 +14,8 @@ const BASE = __ENV.BASE
 const tokens = new SharedArray('tokens', () => open(__ENV.TOKENS).split('\n').filter((t) => t.trim()))
 const VUS = Number(__ENV.VUS || 50)
 const SECONDS = Number(__ENV.SECONDS || 90)
+// Members arrive spread over this many seconds. Set RAMP=0 for the opening bell, everyone at once.
+const RAMP = Number(__ENV.RAMP ?? 30)
 
 export const options = {
   scenarios: { members: { executor: 'constant-vus', vus: VUS, duration: SECONDS + 's', gracefulStop: '10s' } },
@@ -34,6 +36,8 @@ export default function () {
   const auth = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json' } }
   const get = (path, kind = 'page') => http.get(BASE + '/api/v1' + path, { ...auth, tags: { kind, name: path.replace(/\/\d{4}\//, '/:s/').split('?')[0] } })
   const trader = __VU % 3 === 0          // one member in three places orders
+  if (__ITER > 0) return sleep(5)        // one visit per member per run
+  sleep(Math.random() * RAMP)
 
   const market = get('/market')
   if (!check(market, { 'market loads': (r) => r.status === 200 })) { sleep(3); return }
@@ -72,9 +76,9 @@ export default function () {
         orders.add(1); orderTime.add(res.timings.duration)
         get('/portfolio', 'poll'); get('/orders?status=open', 'poll')   // what the page does when the order's result arrives
       }
-      if (Date.now() - started > (SECONDS - 12) * 1000) socket.close()
+      if (Date.now() - started > (SECONDS - RAMP - 12) * 1000) socket.close()
     }, 10000)
-    socket.setTimeout(() => socket.close(), SECONDS * 1000)
+    socket.setTimeout(() => socket.close(), (SECONDS - RAMP) * 1000)
   })
   sleep(1)
 }
