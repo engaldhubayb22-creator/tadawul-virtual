@@ -174,17 +174,56 @@ class MarketController extends Controller
         return response()->json(['trades' => $rows]);
     }
 
+    /** Chart timeframes: minutes per bar, or a calendar unit. */
+    private const INTERVALS = ['1m' => 1, '5m' => 5, '15m' => 15, '30m' => 30, '1h' => 60, '1d' => 'day', '1w' => 'week', '1M' => 'month'];
+
+    /**
+     * Candles for the chart, built from the stored one-minute candles. Days
+     * from the real exchange are stored as one bar each, so they appear in
+     * the daily, weekly and monthly charts and are left out of the intraday
+     * ones. ?before= pages further back in time.
+     */
     public function candles(Request $request, string $symbol): JsonResponse
     {
         $company = $this->company($symbol);
-        $limit = min(max((int) $request->query('limit', 300), 1), 1000);
+        $limit = min(max((int) $request->query('limit', 300), 1), 2000);
+        $interval = (string) $request->query('interval', '1m');
+        $width = self::INTERVALS[$interval] ?? abort(422, 'فاصل زمني غير معروف');
+        $tz = (string) Ledger::setting('market_timezone');
+        $before = $request->query('before');
+        abort_if($before !== null && ! ctype_digit((string) $before), 422, 'قيمة before غير صحيحة');
 
-        $rows = DB::table('candles')->where('company_id', $company->id)->where('interval', '1m')
-            ->orderByDesc('bucket')->limit($limit)
-            ->get(['bucket', 'open', 'high', 'low', 'close', 'volume'])
-            ->reverse()->values();
+        $bind = ['company' => $company->id, 'limit' => $limit];
+        $where = '';
+        if ($before !== null) {
+            $where .= ' AND bucket < to_timestamp(:before::double precision / 1000)';
+            $bind['before'] = $before;
+        }
+        if (is_int($width)) {
+            $bucket = "date_bin(interval '$width minutes', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+03')";
+            if ($realDay = Ledger::setting(\App\Services\RealHistory::FLAG)) {
+                $where .= ' AND bucket >= ((:real_day::date + 1)::timestamp AT TIME ZONE :tz)';
+                $bind += ['real_day' => $realDay, 'tz' => $tz];
+            }
+        } else {
+            // The Saudi trading week starts on Sunday.
+            $bucket = $width === 'week'
+                ? "(date_trunc('week', (bucket AT TIME ZONE :tz) + interval '1 day') - interval '1 day') AT TIME ZONE :tz2"
+                : "date_trunc('$width', bucket AT TIME ZONE :tz) AT TIME ZONE :tz2";
+            $bind += ['tz' => $tz, 'tz2' => $tz];
+        }
+        $rows = DB::select(<<<SQL
+            SELECT $bucket AS bucket, (array_agg(open ORDER BY bucket))[1] AS open, max(high) AS high, min(low) AS low,
+                   (array_agg(close ORDER BY bucket DESC))[1] AS close, sum(volume) AS volume
+            FROM candles
+            WHERE company_id = :company AND interval = '1m'$where
+            GROUP BY 1 ORDER BY 1 DESC LIMIT :limit
+            SQL, $bind);
 
-        return response()->json(['symbol' => $company->symbol, 'interval' => '1m', 'candles' => $rows]);
+        return response()->json(['symbol' => $company->symbol, 'interval' => $interval, 'candles' => array_map(fn ($r) => [
+            'bucket' => $r->bucket, 'open' => (int) $r->open, 'high' => (int) $r->high, 'low' => (int) $r->low,
+            'close' => (int) $r->close, 'volume' => (int) $r->volume,
+        ], array_reverse($rows))]);
     }
 
     /**
