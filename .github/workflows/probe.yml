@@ -23,7 +23,7 @@ jobs:
           ssh-keyscan -T 30 -H "$HOST" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy root@"$HOST" 'bash -s' <<'REMOTE'
           cd /opt/tadawul-virtual
-          C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"; x() { x "$@" </dev/null; }
+          C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"; x() { docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T "$@" </dev/null; }
           echo "== machine"; nproc; cut -d" " -f1-3 /proc/loadavg; grep -m1 "model name" /proc/cpuinfo
           echo "== php"; x api php -i | grep -E "^opcache.enable |^opcache.jit |^opcache.memory_consumption|^opcache.validate_timestamps" ; x api sh -c 'ps aux | grep -c "php-fpm: pool"'
           T=$(x api php artisan loadtest up 1 | tail -1)

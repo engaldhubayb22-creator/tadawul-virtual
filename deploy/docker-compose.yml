@@ -22,6 +22,9 @@ x-api-env: &api-env
   REDIS_CLIENT: phpredis
   REDIS_HOST: redis
   CACHE_STORE: redis
+  DB_PERSISTENT: "true"
+  REDIS_PERSISTENT: "true"
+  DB_SSLMODE: disable
   SESSION_DRIVER: array
   QUEUE_CONNECTION: sync
 
