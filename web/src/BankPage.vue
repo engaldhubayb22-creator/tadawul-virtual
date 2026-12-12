@@ -4,7 +4,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import {
   isoTime, loadAccount, loadBank, loadPledges, money, openPledge, repayFinancing, repayPledge,
-  requestFinancing, state, toast,
+  requestFinancing, state, toast, api,
 } from './store'
 
 const tab = ref('overview')
@@ -13,8 +13,21 @@ const TABS = [
   { id: 'facility', label: 'التسهيلات' },
   { id: 'loans', label: 'قرض بضمان الأسهم' },
   { id: 'pledged', label: 'الأسهم المرهونة' },
+  { id: 'packages', label: 'باقات السيولة' },
   { id: 'statement', label: 'كشف الحساب' },
 ]
+
+// ---- liquidity packages
+const offer = ref({ packages: [], requests: [] })
+const REQUEST = { pending: 'بانتظار الإدارة', approved: 'تم الإيداع', rejected: 'مرفوض' }
+async function loadPackages() {
+  try { offer.value = await api('GET', '/packages') } catch (e) { toast(e.message, 'bad') }
+}
+async function askPackage(p) {
+  if (!confirm(`طلب «${p.name}»: ${money(p.amount)} ريال افتراضي مقابل ${money(p.price)} ريال؟ يُودَع المبلغ بعد موافقة الإدارة.`)) return
+  try { toast((await api('POST', `/packages/${p.id}/request`)).message, 'good'); await loadPackages() } catch (e) { toast(e.message, 'bad') }
+}
+watch(tab, (t) => { if (t === 'packages') loadPackages() })
 
 const fin = computed(() => state.financing)
 const pledges = computed(() => state.pledges)
@@ -80,7 +93,7 @@ const obligations = computed(() => {
 // ---- statement wording
 const ENTRY = {
   starting_balance: 'الرصيد الابتدائي', grant: 'إيداع', commission: 'عمولة تداول',
-  admin_deposit: 'إيداع من الإدارة', admin_withdraw: 'خصم من الإدارة',
+  admin_deposit: 'إيداع من الإدارة', admin_withdraw: 'خصم من الإدارة', liquidity_package: 'باقة سيولة',
   financing_grant: 'صرف تسهيلات', financing_repay: 'سداد تسهيلات', ipo_allocation: 'تخصيص اكتتاب',
   pledge_loan: 'صرف قرض بضمان أسهم', pledge_repay: 'سداد قرض بضمان أسهم', pledge_foreclosure: 'تنفيذ الرهن: قيمة الأسهم المرهونة',
 }
@@ -278,6 +291,35 @@ const LOAN_STATUS = { repaid: 'مسدّد', foreclosed: 'نُفّذ الرهن' 
     </template>
 
     <!-- pledged shares -->
+    <template v-else-if="tab === 'packages'">
+      <section class="panel pad">
+        <h3>باقات السيولة <small class="muted">سيولة إضافية لحسابك. لا تُحسب ضمن أرباحك في قوائم الهوامير</small></h3>
+        <div class="cards">
+          <div v-for="p in offer.packages" :key="p.id" class="card">
+            <b>{{ p.name }}</b>
+            <span class="big num up">{{ money(p.amount) }}</span>
+            <span class="muted">السعر: <b class="num">{{ money(p.price) }}</b> ريال</span>
+            <small v-if="p.note" class="muted">{{ p.note }}</small>
+            <button class="primary small" @click="askPackage(p)">اطلب الباقة</button>
+          </div>
+          <p v-if="!offer.packages.length" class="empty">لا توجد باقات معروضة حاليًا</p>
+        </div>
+      </section>
+      <section v-if="offer.requests.length" class="panel">
+        <h3 class="pad">طلباتي</h3>
+        <div class="scroll"><table>
+          <thead><tr><th>الباقة</th><th>السيولة</th><th>السعر</th><th>تاريخ الطلب</th><th>الحالة</th></tr></thead>
+          <tbody>
+            <tr v-for="r in offer.requests" :key="r.id">
+              <td><b>{{ r.name }}</b></td><td class="num">{{ money(r.amount) }}</td><td class="num">{{ money(r.price) }}</td>
+              <td class="num muted">{{ stamp(r.created_at) }}</td>
+              <td :class="r.status === 'approved' ? 'up' : r.status === 'rejected' ? 'down' : ''">{{ REQUEST[r.status] }}</td>
+            </tr>
+          </tbody>
+        </table></div>
+      </section>
+    </template>
+
     <section v-else-if="tab === 'pledged'" class="panel">
       <h2>الأسهم المرهونة <small>أسهم باسمك محجوزة لصالح البنك حتى سداد قرضها</small></h2>
       <table>

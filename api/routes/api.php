@@ -43,6 +43,8 @@ Route::prefix('v1')->group(function () {
         Route::get('portfolio', [OrderController::class, 'portfolio']);
         Route::get('trades', [OrderController::class, 'trades']);
         Route::get('bank', [OrderController::class, 'bank']);
+        Route::get('packages', [\App\Http\Controllers\Api\PackageController::class, 'index']);
+        Route::post('packages/{id}/request', [\App\Http\Controllers\Api\PackageController::class, 'request'])->middleware('throttle:orders');
         Route::get('pledges', [PledgeController::class, 'show']);
         Route::post('pledges', [PledgeController::class, 'store'])->middleware('throttle:orders');
         Route::post('pledges/{id}/repay', [PledgeController::class, 'repay'])->middleware('throttle:orders');
@@ -69,6 +71,10 @@ Route::prefix('v1')->group(function () {
             Route::get('overview', [AdminController::class, 'overview']);
             Route::put('settings', [AdminController::class, 'settings']);
             Route::post('roll-day', [AdminController::class, 'rollDay']);
+            Route::get('packages', [\App\Http\Controllers\Api\PackageController::class, 'adminIndex']);
+            Route::post('packages', [\App\Http\Controllers\Api\PackageController::class, 'save']);
+            Route::put('packages/{id}', [\App\Http\Controllers\Api\PackageController::class, 'save']);
+            Route::post('package-requests/{id}', [\App\Http\Controllers\Api\PackageController::class, 'decide']);
             Route::put('bots/{symbol}', [AdminController::class, 'bot']);
             Route::put('companies/{symbol}/status', [AdminController::class, 'companyStatus']);
             Route::put('companies/{symbol}/fundamentals', [AdminController::class, 'fundamentals']);

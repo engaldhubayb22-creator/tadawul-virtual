@@ -5,6 +5,7 @@ import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import AdminCompanies from './AdminCompanies.vue'
 import AdminForum from './AdminForum.vue'
 import AdminMaker from './AdminMaker.vue'
+import AdminPackages from './AdminPackages.vue'
 import { api, isoTime, money, state, toast } from './store'
 
 const data = ref(null)
@@ -38,6 +39,7 @@ const ATABS = [
   { id: 'market', label: 'السوق وصانع السوق' }, { id: 'maker', label: 'غرفة الصانع' }, { id: 'members', label: 'الأعضاء' },
   { id: 'companies', label: 'الشركات والأسهم' }, { id: 'transfer', label: 'نقل ملكية الأسهم' },
   { id: 'ipos', label: 'الاكتتابات' }, { id: 'news', label: 'الأخبار والإعلانات' }, { id: 'forum', label: 'المنتدى' },
+  { id: 'packages', label: 'باقات السيولة' },
 ]
 
 // ---- members
@@ -350,6 +352,7 @@ onBeforeUnmount(() => clearInterval(timer))
     <AdminCompanies v-if="atab === 'companies'" />
     <AdminForum v-if="atab === 'forum'" />
     <AdminMaker v-if="atab === 'maker'" />
+    <AdminPackages v-if="atab === 'packages'" />
 
     <section v-show="atab === 'transfer'" class="panel pad">
       <h3>نقل ملكية الأسهم <span class="muted">من عضو إلى عضو، خارج السوق وبدون نقد</span></h3>

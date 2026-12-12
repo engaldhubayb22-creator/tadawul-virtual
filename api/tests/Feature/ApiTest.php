@@ -353,6 +353,43 @@ class ApiTest extends TestCase
         $this->getJson('/api/v1/leaderboard?period=decade')->assertStatus(422);
     }
 
+    public function test_a_liquidity_package_is_deposited_on_approval_and_is_not_a_gain(): void
+    {
+        $member = $this->registerUser('buyer', '0500000031');
+        $admin = $this->registerUser('boss', '0500000032');
+        DB::table('users')->where('id', $admin['user']['id'])->update(['role' => 'admin']);
+        $as = function (array $who) { $this->app['auth']->forgetGuards(); return $this->withToken($who['token']); };
+
+        $as($member)->postJson('/api/v1/admin/packages', ['name' => 'x', 'amount' => 100, 'price' => 0])->assertForbidden();
+        $id = $as($admin)->postJson('/api/v1/admin/packages', ['name' => 'باقة 50 ألف', 'amount' => 5000000, 'price' => 2500])->assertOk()->json('id');
+        $hidden = $as($admin)->postJson('/api/v1/admin/packages', ['name' => 'موقوفة', 'amount' => 100000, 'price' => 100, 'active' => false])->json('id');
+
+        $as($member)->getJson('/api/v1/packages')->assertOk()->assertJsonCount(1, 'packages')->assertJsonPath('packages.0.amount', 5000000);
+        $as($member)->postJson("/api/v1/packages/$hidden/request")->assertNotFound();
+        $as($member)->postJson("/api/v1/packages/$id/request")->assertCreated();
+        // Asking deposits nothing.
+        $this->assertSame(10000000, \App\Services\Ledger::balances($member['user']['id'])['cash']);
+        $request = $as($admin)->getJson('/api/v1/admin/packages')->assertOk()->assertJsonPath('requests.0.status', 'pending')->json('requests.0.id');
+
+        $as($member)->postJson("/api/v1/admin/package-requests/$request", ['action' => 'approve'])->assertForbidden();
+        $as($admin)->postJson("/api/v1/admin/package-requests/$request", ['action' => 'approve'])->assertOk();
+        $as($admin)->postJson("/api/v1/admin/package-requests/$request", ['action' => 'approve'])->assertStatus(422);   // once only
+        $this->assertSame(15000000, \App\Services\Ledger::balances($member['user']['id'])['cash']);
+        $this->assertSame(0, (int) DB::table('ledger_accounts')->sum('balance'));
+        $as($member)->getJson('/api/v1/packages')->assertJsonPath('requests.0.status', 'approved');
+        $as($member)->getJson('/api/v1/bank')->assertJsonPath('statement.0.type', 'liquidity_package')->assertJsonPath('statement.0.amount', 5000000);
+
+        // Richer by 50,000.00, and none of it earned.
+        $gain = collect($this->getJson('/api/v1/leaderboard?period=month')->json('traders'))->firstWhere('alias', 'buyer');
+        $this->assertSame([15000000, 0], [$gain['net_worth'], $gain['profit']]);
+
+        // A rejected request deposits nothing.
+        $as($member)->postJson("/api/v1/packages/$id/request")->assertCreated();
+        $second = $as($admin)->getJson('/api/v1/admin/packages')->json('requests.0.id');
+        $as($admin)->postJson("/api/v1/admin/package-requests/$second", ['action' => 'reject'])->assertOk();
+        $this->assertSame(15000000, \App\Services\Ledger::balances($member['user']['id'])['cash']);
+    }
+
     public function test_leaderboard_ranks_traders_by_net_worth_and_hides_bots(): void
     {
         $poor = $this->registerUser('small_fish', '0500000011');
