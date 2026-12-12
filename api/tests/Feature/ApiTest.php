@@ -305,6 +305,54 @@ class ApiTest extends TestCase
             ->assertJsonPath('statement.1.balance_after', 10000000);
     }
 
+    public function test_gains_lists_leave_out_deposits_and_loans(): void
+    {
+        $steady = $this->registerUser('steady', '0500000021')['user']['id'];
+        $trader = $this->registerUser('trader', '0500000022')['user']['id'];
+        $funded = $this->registerUser('funded', '0500000023')['user']['id'];
+        $admin = $this->registerUser('boss', '0500000024');
+        DB::table('users')->where('id', $admin['user']['id'])->update(['role' => 'admin']);
+        $company = DB::table('companies')->where('symbol', '2222')->first();
+        $price = (int) $company->ref_price;
+
+        // Everyone starts from zero: the starting grant is not a gain.
+        $this->artisan('networth:snapshot')->assertSuccessful();
+        $this->getJson('/api/v1/leaderboard?period=day')->assertOk()->assertJsonPath('traders.0.profit', 0);
+
+        // Days pass. Yesterday the trader was up 5,000.00; eight days ago all were level.
+        DB::statement("UPDATE networth_days SET day = day - 8");
+        DB::statement("INSERT INTO networth_days (user_id, day, net_worth, flows)
+            SELECT user_id, day + 7, net_worth + CASE WHEN user_id = ? THEN 500000 ELSE 0 END, flows FROM networth_days", [$trader]);
+
+        // Today: the trader's shares are worth 8,000.00 more than he paid in all.
+        DB::table('positions')->insert(['user_id' => $trader, 'company_id' => $company->id, 'qty' => 1000, 'cost_total' => 1]);
+        $cash = \App\Services\Ledger::account($trader, 'cash');
+        $treasury = (int) DB::table('ledger_accounts')->where('kind', 'sys_treasury')->value('id');
+        DB::transaction(fn () => \App\Services\Ledger::move($cash, $treasury, 1000 * $price - 800000, 'test'));
+        // The admin tops one member up by 50,000.00 and grants him 10 shares: neither is a gain.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($admin['token'])->postJson("/api/v1/admin/users/$funded/balance", ['amount' => 5000000])->assertOk();
+        $fund = DB::table('users')->insertGetId(['name' => 'صندوق السيولة', 'alias' => 'mm-bot', 'mobile' => 'mm-bot', 'password' => '!', 'role' => 'bot']);
+        DB::table('positions')->insert(['user_id' => $fund, 'company_id' => $company->id, 'qty' => 9000, 'cost_total' => 9000 * $price]);
+        $this->withToken($admin['token'])->postJson("/api/v1/admin/users/$funded/shares", ['symbol' => '2222', 'qty' => 10])->assertOk();
+        // A bank loan adds cash and the same debt: no gain either.
+        DB::table('pledge_loans')->insert(['user_id' => $steady, 'company_id' => $company->id, 'qty' => 1, 'principal' => 3000000, 'fee' => 0, 'due_at' => now()->addMonth()]);
+        DB::transaction(fn () => \App\Services\Ledger::move($treasury, \App\Services\Ledger::account($steady, 'cash'), 3000000, 'pledge_loan'));
+
+        $by = fn (string $period) => collect($this->getJson("/api/v1/leaderboard?period=$period")->assertOk()->json('traders'))->keyBy('alias');
+        $day = $by('day');
+        $this->assertSame('trader', $day->first()['alias']);
+        $this->assertSame(300000, $day['trader']['profit']);         // 8,000 now against 5,000 yesterday
+        $this->assertSame(0, $day['funded']['profit']);
+        $this->assertSame(15000000 + 10 * $price, $day['funded']['net_worth']);
+        $this->assertSame(0, $day['steady']['profit']);
+        $week = $by('week');
+        $this->assertSame(800000, $week['trader']['profit']);        // measured from eight days ago
+        $this->assertSame(800, $week['trader']['profit_bps']);       // 8% on the 100,000.00 he started with
+        $this->assertSame(800000, $by('year')['trader']['profit']);  // no older snapshot: from his first
+        $this->getJson('/api/v1/leaderboard?period=decade')->assertStatus(422);
+    }
+
     public function test_leaderboard_ranks_traders_by_net_worth_and_hides_bots(): void
     {
         $poor = $this->registerUser('small_fish', '0500000011');

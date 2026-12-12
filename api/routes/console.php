@@ -21,3 +21,6 @@ Artisan::command('inspire', function () {
 
 // Commands the engine has finished with, dropped from its Redis stream.
 \Illuminate\Support\Facades\Schedule::command('queue:trim')->everyMinute()->withoutOverlapping();
+
+// What each member is worth, kept per day for the daily to yearly gains lists.
+\Illuminate\Support\Facades\Schedule::command('networth:snapshot')->everyTenMinutes()->withoutOverlapping();

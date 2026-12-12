@@ -15,6 +15,7 @@ export const state = reactive({
   user: null,
   balances: { cash: 0, reserved: 0 },
   market: { open: '10:00', close: '22:00', timezone: 'Asia/Riyadh' },
+  whalesPeriod: 'worth',
   indexBase: 1000000, // what the general index reads at the listing prices, x 100
   companies: {}, // by symbol
   symbols: [],
@@ -247,8 +248,10 @@ export async function loadNews() {
   state.news = (await api('GET', '/news')).news
 }
 
-export async function loadWhales() {
-  state.whales = (await api('GET', '/leaderboard')).traders
+// period: 'worth' ranks by net worth; day, week, month, quarter and year rank by what was earned.
+export async function loadWhales(period = state.whalesPeriod) {
+  const traders = (await api('GET', '/leaderboard' + (period === 'worth' ? '' : '?period=' + period))).traders
+  if (period === state.whalesPeriod) state.whales = traders
 }
 
 export async function loadHolders(symbol, limit = 10) {

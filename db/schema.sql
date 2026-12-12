@@ -591,3 +591,28 @@ BEGIN
             CASE WHEN t.company_id IS NULL THEN 'المنتدى العام' ELSE 'تحليل الأسهم' END LIMIT 1)
     WHERE t.board_id IS NULL;
 END $$;
+
+
+-- ---------------------------------------------------------------------------
+-- Member gains: what came from outside the market, and each day's net worth
+-- ---------------------------------------------------------------------------
+
+-- Money or shares (at their value) that entered (+) or left (-) a member's
+-- account from outside the market: the starting grant, admin top-ups, shares
+-- granted or taken away. Left out of every gains figure.
+CREATE TABLE member_flows (
+    id         BIGSERIAL PRIMARY KEY,
+    user_id    BIGINT      NOT NULL REFERENCES users (id),
+    amount     BIGINT      NOT NULL,
+    kind       TEXT        NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX member_flows_user ON member_flows (user_id);
+
+CREATE TABLE networth_days (
+    user_id   BIGINT NOT NULL REFERENCES users (id),
+    day       DATE   NOT NULL,
+    net_worth BIGINT NOT NULL,
+    flows     BIGINT NOT NULL,                           -- total flows up to that day
+    PRIMARY KEY (user_id, day)
+);

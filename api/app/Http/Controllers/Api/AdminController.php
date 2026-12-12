@@ -364,6 +364,8 @@ class AdminController extends Controller
             } else {
                 Ledger::move($cash, $treasury, -$amount, 'admin_withdraw', $request->user()->id);
             }
+            // Money from the admin is not a trading gain.
+            \App\Services\Networth::flow((int) $user->id, $amount, $amount > 0 ? 'admin_deposit' : 'admin_withdraw');
             $this->audit($request, 'user.balance', ['user_id' => $user->id, 'amount' => $amount]);
 
             return response()->json(['cash' => $free + $amount]);
@@ -497,6 +499,7 @@ class AdminController extends Controller
             if ($error !== null) {
                 return response()->json(['message' => $qty > 0 ? str_replace('المالك الحالي', 'صندوق السيولة', $error) : $error], 422);
             }
+            \App\Services\Networth::shareFlow((int) $user->id, (int) $company->id, $qty, 'admin_shares');
             $this->audit($request, 'user.shares', ['user_id' => $user->id] + $data);
 
             return response()->json(['ok' => true]);
@@ -518,6 +521,11 @@ class AdminController extends Controller
             $error = Shares::move((int) $company->id, (int) $data['from_user_id'], (int) $data['to_user_id'], (int) $data['qty']);
             if ($error !== null) {
                 return response()->json(['message' => $error], 422);
+            }
+            foreach ([[$data['from_user_id'], -1], [$data['to_user_id'], 1]] as [$who, $sign]) {
+                if (DB::table('users')->where('id', $who)->where('role', '<>', 'bot')->exists()) {
+                    \App\Services\Networth::shareFlow((int) $who, (int) $company->id, $sign * (int) $data['qty'], 'share_transfer');
+                }
             }
             $this->audit($request, 'shares.transfer', $data);
 

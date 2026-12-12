@@ -227,44 +227,23 @@ class MarketController extends Controller
     }
 
     /**
-     * The whales list: traders ranked by net worth (cash, cash held by open
-     * orders, and shares at the last price). Bot and staff accounts are left out.
+     * The whales list. Without ?period: members ranked by net worth (cash,
+     * cash held by open orders, and shares at the last price, less bank debt).
+     * With ?period=day|week|month|quarter|year: ranked by what they earned
+     * by trading over that period, with money and shares that came from
+     * outside the market left out. Bot accounts never appear.
      */
-    public function leaderboard(): JsonResponse
+    public function leaderboard(Request $request): JsonResponse
     {
-        $rows = DB::select(<<<'SQL'
-            WITH px AS (
-                SELECT c.id, COALESCE(
-                    (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
-                    (SELECT prev_close FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
-                    c.ref_price) AS last
-                FROM companies c
-            ), cash AS (
-                SELECT user_id, sum(balance) AS amount FROM ledger_accounts
-                WHERE user_id IS NOT NULL AND kind IN ('cash', 'reserved') GROUP BY user_id
-            ), stock AS (
-                SELECT p.user_id, sum(p.qty * px.last) AS amount, count(*) FILTER (WHERE p.qty > 0) AS holdings
-                FROM positions p JOIN px ON px.id = p.company_id GROUP BY p.user_id
-            ), debt AS (
-                SELECT user_id, sum(amount) AS amount FROM (
-                    SELECT user_id, principal + fee AS amount FROM financings WHERE status IN ('active', 'liquidating')
-                    UNION ALL
-                    SELECT user_id, principal + fee FROM pledge_loans WHERE status = 'active') owed
-                GROUP BY user_id
-            )
-            SELECT u.id, u.alias,
-                   COALESCE(cash.amount, 0) AS cash, COALESCE(stock.amount, 0) AS stocks,
-                   COALESCE(cash.amount, 0) + COALESCE(stock.amount, 0) - COALESCE(debt.amount, 0) AS net_worth,
-                   COALESCE(stock.holdings, 0) AS holdings
-            FROM users u
-            LEFT JOIN cash ON cash.user_id = u.id
-            LEFT JOIN stock ON stock.user_id = u.id
-            LEFT JOIN debt ON debt.user_id = u.id
-            WHERE u.role <> 'bot' AND u.status = 'active'
-            ORDER BY net_worth DESC, u.id
-            LIMIT 50
-            SQL);
+        $period = $request->query('period');
+        if ($period !== null && $period !== 'worth') {
+            abort_unless(isset(\App\Services\Networth::PERIODS[$period]), 422, 'فترة غير معروفة');
+            $rank = 0;
 
+            return response()->json(['period' => $period, 'traders' => array_map(
+                function ($t) use (&$rank) { return ['rank' => ++$rank] + $t; },
+                array_slice(\App\Services\Networth::gains($period), 0, 50))]);
+        }
         $rank = 0;
         $traders = array_map(function ($r) use (&$rank) {
             return [
@@ -272,7 +251,7 @@ class MarketController extends Controller
                 'net_worth' => (int) $r->net_worth, 'cash' => (int) $r->cash,
                 'stocks' => (int) $r->stocks, 'holdings' => (int) $r->holdings,
             ];
-        }, $rows);
+        }, array_slice(\App\Services\Networth::now(), 0, 50));
 
         return response()->json(['traders' => $traders]);
     }

@@ -38,6 +38,12 @@ const big = (h) => {
   return sar >= 1e9 ? (sar / 1e9).toFixed(2) + ' مليار' : sar >= 1e6 ? (sar / 1e6).toFixed(2) + ' مليون' : money(h)
 }
 const ratio = (x) => (x == null ? '—' : (x / 100).toFixed(2))
+const WHALE_TABS = [['worth', 'الأغنى'], ['day', 'رابحو اليوم'], ['week', 'الأسبوع'], ['month', 'الشهر'], ['quarter', 'ربع السنة'], ['year', 'السنة']]
+function whalesTab(id) {
+  state.whalesPeriod = id
+  state.whales = []
+  loadWhales().catch(() => {})
+}
 const isAdmin = computed(() => state.user?.role === 'admin')
 
 // ---- pages. A visitor sees the market and the public pages only: trading,
@@ -537,8 +543,23 @@ onMounted(async () => {
       </table></div>
     </section>
     <section v-else-if="page === 'whales'" class="panel">
-      <h2>الهوامير <small>ترتيب المتداولين بصافي الثروة</small></h2>
-      <div class="scroll"><table>
+      <h2>الهوامير <small>{{ state.whalesPeriod === 'worth' ? 'ترتيب المتداولين بصافي الثروة' : 'أفضل الرابحين من التداول. الإيداعات والأسهم الممنوحة والقروض لا تُحسب ربحًا' }}</small></h2>
+      <div class="ranges pad">
+        <button v-for="[id, label] in WHALE_TABS" :key="id" class="small" :class="{ on: state.whalesPeriod === id }" @click="whalesTab(id)">{{ label }}</button>
+      </div>
+      <div v-if="state.whalesPeriod !== 'worth'" class="scroll"><table>
+        <thead><tr><th>#</th><th>المتداول</th><th>الربح</th><th>النسبة</th><th>صافي الثروة</th><th>محسوب من</th></tr></thead>
+        <tbody>
+          <tr v-for="w in state.whales" :key="w.user_id" :class="{ sel: w.user_id === state.user?.id }">
+            <td class="num">{{ w.rank }}</td><td><b>{{ w.alias }}</b></td>
+            <td class="num" :class="w.profit > 0 ? 'up' : w.profit < 0 ? 'down' : 'muted'">{{ money(w.profit) }}</td>
+            <td class="num" :class="w.profit > 0 ? 'up' : w.profit < 0 ? 'down' : 'muted'">{{ pct(w.profit_bps) }}</td>
+            <td class="num muted">{{ money(w.net_worth) }}</td><td class="num muted">{{ w.since ?? 'اليوم' }}</td>
+          </tr>
+          <tr v-if="!state.whales.length"><td colspan="6" class="empty">لا يوجد متداولون بعد</td></tr>
+        </tbody>
+      </table></div>
+      <div v-else class="scroll"><table>
         <thead><tr><th>#</th><th>المتداول</th><th>صافي الثروة</th><th>نقد</th><th>أسهم</th><th>عدد الشركات</th></tr></thead>
         <tbody>
           <tr v-for="w in state.whales" :key="w.user_id" :class="{ sel: w.user_id === state.user?.id }">
