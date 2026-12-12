@@ -36,7 +36,7 @@ jobs:
           echo "==== idle"; sample
           for vus in 50 100 200 400 800; do
             echo "==== $vus members"
-            ./k6 run --quiet -e BASE="http://$HOST" -e TOKENS=tokens.txt -e VUS=$vus -e SECONDS=90 loadtest/members.js > k6-$vus.log 2>&1 &
+            ./k6 run --quiet -e BASE="http://$HOST" -e TOKENS="$PWD/tokens.txt" -e VUS=$vus -e SECONDS=90 loadtest/members.js > k6-$vus.log 2>&1 &
             pid=$!
             sleep 45; sample; sleep 25; sample
             ok=0; wait $pid || ok=$?
