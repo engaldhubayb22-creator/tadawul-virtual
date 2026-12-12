@@ -67,6 +67,9 @@ for _ in $(seq 1 30); do
   if curl -fsS -o /dev/null "http://localhost:$port/"; then
     "${COMPOSE[@]}" ps
     docker image prune -f >/dev/null
+    # Free the memory held by commands the engine finished with long ago.
+    timeout 300 "${COMPOSE[@]}" exec -T api php artisan queue:trim || true
+    timeout 60 "${COMPOSE[@]}" exec -T redis redis-cli memory purge || true
     # One-time: move the market onto the real Saudi companies and their
     # history. The engine must not be running while the books are emptied.
     if "${COMPOSE[@]}" exec -T api php artisan market:real-history --pending >/dev/null 2>&1; then

@@ -18,3 +18,6 @@ Artisan::command('inspire', function () {
 
 // The bots' dead orders, removed a slice at a time so the table stays small.
 \Illuminate\Support\Facades\Schedule::command('orders:prune')->everyMinute()->withoutOverlapping();
+
+// Commands the engine has finished with, dropped from its Redis stream.
+\Illuminate\Support\Facades\Schedule::command('queue:trim')->everyMinute()->withoutOverlapping();
