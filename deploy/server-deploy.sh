@@ -54,6 +54,10 @@ timeout 60 "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -At -c "
     FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY pg_total_relation_size(oid) DESC LIMIT 6;
   SELECT 'query ' || state || ' ' || (now() - query_start) || ' ' || left(query, 90) FROM pg_stat_activity
     WHERE state <> 'idle' AND pid <> pg_backend_pid() ORDER BY query_start LIMIT 8;" 2>&1 || true
+# Queries left running for many minutes belong to requests long gone; they only burn the processor.
+timeout 30 "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -At -c "
+  SELECT 'stopped a query running for ' || (now() - query_start) FROM pg_stat_activity
+  WHERE state = 'active' AND now() - query_start > interval '5 minutes' AND pid <> pg_backend_pid() AND pg_terminate_backend(pid);" 2>&1 || true
 timeout 20 "${COMPOSE[@]}" exec -T redis sh -c "redis-cli info memory | grep -E 'used_memory_human|used_memory_rss_human'; redis-cli dbsize" 2>&1 || true
 timeout 20 "${COMPOSE[@]}" logs --tail 4 engine bot 2>&1 | cut -c1-260 || true
 

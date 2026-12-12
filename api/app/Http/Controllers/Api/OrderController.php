@@ -145,11 +145,20 @@ class OrderController extends Controller
         $rows = DB::select(<<<'SQL'
             WITH mine AS (
                 SELECT id FROM ledger_accounts WHERE user_id = :me AND kind IN ('cash', 'reserved')),
+            -- Only the newest entries of each account are read, through the
+            -- per-account indexes: the ledger holds millions of rows.
             moves AS (
-                SELECT e.id, e.ref_type, e.ref_id, e.created_at,
-                       CASE WHEN e.credit_account_id IN (SELECT id FROM mine) THEN e.amount ELSE -e.amount END AS amount
-                FROM ledger_entries e
-                WHERE (e.debit_account_id IN (SELECT id FROM mine)) <> (e.credit_account_id IN (SELECT id FROM mine)))
+                SELECT x.* FROM mine m CROSS JOIN LATERAL (
+                    SELECT e.id, e.ref_type, e.ref_id, e.created_at, -e.amount AS amount
+                    FROM ledger_entries e
+                    WHERE e.debit_account_id = m.id AND e.credit_account_id NOT IN (SELECT id FROM mine)
+                    ORDER BY e.id DESC LIMIT :out_limit) x
+                UNION ALL
+                SELECT x.* FROM mine m CROSS JOIN LATERAL (
+                    SELECT e.id, e.ref_type, e.ref_id, e.created_at, e.amount
+                    FROM ledger_entries e
+                    WHERE e.credit_account_id = m.id AND e.debit_account_id NOT IN (SELECT id FROM mine)
+                    ORDER BY e.id DESC LIMIT :in_limit) x)
             SELECT m.id, m.ref_type, m.amount, m.created_at, c.symbol, c.name,
                    :total::bigint - COALESCE(SUM(m.amount) OVER (
                        ORDER BY m.id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS balance_after
@@ -159,7 +168,7 @@ class OrderController extends Controller
             LEFT JOIN companies c ON c.id = COALESCE(t.company_id, pl.company_id)
             ORDER BY m.id DESC
             LIMIT :limit
-            SQL, ['me' => $userId, 'total' => $balances['cash'] + $balances['reserved'], 'limit' => $limit]);
+            SQL, ['me' => $userId, 'total' => $balances['cash'] + $balances['reserved'], 'limit' => $limit, 'out_limit' => $limit, 'in_limit' => $limit]);
 
         return response()->json([
             'balances' => $balances,
