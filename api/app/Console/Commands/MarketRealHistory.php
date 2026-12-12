@@ -21,7 +21,7 @@ class MarketRealHistory extends Command
         if ($this->option('pending')) {
             return self::SUCCESS;
         }
-        $done = RealHistory::load();
+        $done = RealHistory::load(null, null, fn (string $line) => $this->line(date('H:i:s').' '.$line));
         $this->info("companies {$done['companies']} ({$done['added']} new), daily bars {$done['bars']}, last real day {$done['last_day']}");
 
         return self::SUCCESS;

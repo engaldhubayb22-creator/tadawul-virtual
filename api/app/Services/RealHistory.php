@@ -37,13 +37,22 @@ class RealHistory
     }
 
     /** @return array{companies: int, added: int, bars: int, last_day: string} */
-    public static function load(?string $bars = null, ?string $list = null): array
+    public static function load(?string $bars = null, ?string $list = null, ?callable $say = null): array
     {
+        $say ??= fn (string $line) => null;
         $bars ??= self::path('saudi-daily.csv.gz');
         $list = json_decode(file_get_contents($list ?? self::path('saudi-companies.json')), true);
         $tz = (string) (Ledger::setting('market_timezone') ?: 'Asia/Riyadh');
 
-        return DB::transaction(function () use ($bars, $list, $tz) {
+        return DB::transaction(function () use ($bars, $list, $tz, $say) {
+            // One load at a time, and never a second one after the first.
+            DB::statement('SELECT pg_advisory_xact_lock(20261210)');
+            if (self::done()) {
+                return ['companies' => 0, 'added' => 0, 'bars' => 0, 'last_day' => (string) Ledger::setting(self::FLAG)];
+            }
+            // Fail rather than wait for ever behind someone else's lock.
+            DB::statement("SET LOCAL lock_timeout = '120s'");
+            $say('releasing what open orders hold');
             // 1. Every open order disappears with the old market: hand back
             //    the cash and the shares they were holding.
             $held = DB::select("
@@ -54,9 +63,11 @@ class RealHistory
                 $amount = min((int) $h->amount, (int) DB::table('ledger_accounts')->where('id', $reserved)->value('balance'));
                 Ledger::move($reserved, Ledger::account((int) $h->user_id, 'cash'), $amount, 'market_restart', (int) $h->user_id);
             }
+            $say('emptying the old market');
             DB::statement('TRUNCATE trades, orders, candles, daily_stats, maker_bars, maker_days, maker_state, maker_market, maker_alerts');
             DB::update('UPDATE positions SET reserved_qty = pledged_qty WHERE reserved_qty <> pledged_qty');
 
+            $say('listing the companies');
             // 2. The companies. Ones already listed keep their name, shares
             //    and holders, and move to the real price.
             $known = DB::table('companies')->pluck('id', 'symbol')->all();
@@ -87,6 +98,7 @@ class RealHistory
 
             // 3. The price history: one bar per real trading day, stored at
             //    noon so it falls on the same day in any chart.
+            $say('loading the daily bars');
             $count = 0;
             $lastDay = '';
             $batch = [];
@@ -114,6 +126,9 @@ class RealHistory
                 $lastDay = max($lastDay, $day);
                 if (++$count % 4000 === 0) {
                     $flush();
+                    if ($count % 200000 === 0) {
+                        $say("$count bars");
+                    }
                 }
             }
             gzclose($in);

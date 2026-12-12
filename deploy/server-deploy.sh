@@ -54,7 +54,8 @@ timeout 60 "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -At -c "
     FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY pg_total_relation_size(oid) DESC LIMIT 6;
   SELECT 'query ' || state || ' ' || (now() - query_start) || ' ' || left(query, 90) FROM pg_stat_activity
     WHERE state <> 'idle' AND pid <> pg_backend_pid() ORDER BY query_start LIMIT 8;" 2>&1 || true
-timeout 20 "${COMPOSE[@]}" logs --tail 8 engine bot 2>&1 | cut -c1-260 || true
+timeout 20 "${COMPOSE[@]}" exec -T redis sh -c "redis-cli info memory | grep -E 'used_memory_human|used_memory_rss_human'; redis-cli dbsize" 2>&1 || true
+timeout 20 "${COMPOSE[@]}" logs --tail 4 engine bot 2>&1 | cut -c1-260 || true
 
 echo "==> Building and starting"
 "${COMPOSE[@]}" up -d --build --remove-orphans
@@ -70,10 +71,13 @@ for _ in $(seq 1 30); do
     # history. The engine must not be running while the books are emptied.
     if "${COMPOSE[@]}" exec -T api php artisan market:real-history --pending >/dev/null 2>&1; then
       echo "==> Loading the real market history (once)"
-      "${COMPOSE[@]}" stop engine bot feed
-      "${COMPOSE[@]}" exec -T api php -d memory_limit=1G artisan market:real-history || echo "==> The history load failed; the old market is untouched"
+      "${COMPOSE[@]}" stop engine bot feed scheduler
+      "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -At -c "
+        SELECT 'session ' || pid || ' ' || state || ' since ' || (now() - xact_start) || ' ' || left(query, 100)
+        FROM pg_stat_activity WHERE xact_start IS NOT NULL AND pid <> pg_backend_pid() ORDER BY xact_start LIMIT 10;" || true
+      timeout 900 "${COMPOSE[@]}" exec -T api php -d memory_limit=1G artisan market:real-history || echo "==> The history load failed; the old market is untouched"
       "${COMPOSE[@]}" exec -T postgres psql -U tadawul -d tadawul -c "VACUUM ANALYZE candles, daily_stats, positions, companies" || true
-      "${COMPOSE[@]}" start engine feed bot
+      "${COMPOSE[@]}" start engine feed bot scheduler
     fi
     # A look at the market after each deploy: is the engine running, and which days exist.
     sleep 20
