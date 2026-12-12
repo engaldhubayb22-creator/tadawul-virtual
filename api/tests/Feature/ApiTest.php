@@ -317,7 +317,7 @@ class ApiTest extends TestCase
 
         // Everyone starts from zero: the starting grant is not a gain.
         $this->artisan('networth:snapshot')->assertSuccessful();
-        $this->getJson('/api/v1/leaderboard?period=day')->assertOk()->assertJsonPath('traders.0.profit', 0);
+        $this->getJson('/api/v1/leaderboard?period=day')->assertOk()->assertJsonCount(0, 'winners')->assertJsonCount(0, 'losers');
 
         // Days pass. Yesterday the trader was up 5,000.00; eight days ago all were level.
         DB::statement("UPDATE networth_days SET day = day - 8");
@@ -339,7 +339,7 @@ class ApiTest extends TestCase
         DB::table('pledge_loans')->insert(['user_id' => $steady, 'company_id' => $company->id, 'qty' => 1, 'principal' => 3000000, 'fee' => 0, 'due_at' => now()->addMonth()]);
         DB::transaction(fn () => \App\Services\Ledger::move($treasury, \App\Services\Ledger::account($steady, 'cash'), 3000000, 'pledge_loan'));
 
-        $by = fn (string $period) => collect($this->getJson("/api/v1/leaderboard?period=$period")->assertOk()->json('traders'))->keyBy('alias');
+        $by = fn (string $period) => collect(\App\Services\Networth::gains($period))->keyBy('alias');
         $day = $by('day');
         $this->assertSame('trader', $day->first()['alias']);
         $this->assertSame(300000, $day['trader']['profit']);         // 8,000 now against 5,000 yesterday
@@ -351,6 +351,18 @@ class ApiTest extends TestCase
         $this->assertSame(800, $week['trader']['profit_bps']);       // 8% on the 100,000.00 he started with
         $this->assertSame(800000, $by('year')['trader']['profit']);  // no older snapshot: from his first
         $this->getJson('/api/v1/leaderboard?period=decade')->assertStatus(422);
+
+        // The public list: the best and the worst as percentages, holdings as names and weights, no amounts.
+        // A member who lost 40,000.00 of his cash to the market.
+        DB::transaction(fn () => \App\Services\Ledger::move(\App\Services\Ledger::account($steady, 'cash'), $treasury, 4000000, 'test'));
+        $list = $this->getJson('/api/v1/leaderboard?period=week')->assertOk()
+            ->assertJsonCount(1, 'winners')->assertJsonPath('winners.0.alias', 'trader')->assertJsonPath('winners.0.profit_bps', 800)
+            ->assertJsonPath('winners.0.top.0.symbol', '2222')->assertJsonPath('winners.0.top.0.bps', 10000)
+            ->assertJsonCount(1, 'losers')->assertJsonPath('losers.0.alias', 'steady')->json();
+        $this->assertLessThan(0, $list['losers'][0]['profit_bps']);
+        $this->assertArrayNotHasKey('profit', $list['winners'][0]);
+        $this->assertArrayNotHasKey('net_worth', $list['winners'][0]);
+        $this->assertArrayNotHasKey('cash', $this->getJson('/api/v1/leaderboard')->json('traders.0'));
     }
 
     public function test_a_liquidity_package_is_deposited_on_approval_and_is_not_a_gain(): void
@@ -380,7 +392,7 @@ class ApiTest extends TestCase
         $as($member)->getJson('/api/v1/bank')->assertJsonPath('statement.0.type', 'liquidity_package')->assertJsonPath('statement.0.amount', 5000000);
 
         // Richer by 50,000.00, and none of it earned.
-        $gain = collect($this->getJson('/api/v1/leaderboard?period=month')->json('traders'))->firstWhere('alias', 'buyer');
+        $gain = collect(\App\Services\Networth::gains('month'))->firstWhere('alias', 'buyer');
         $this->assertSame([15000000, 0], [$gain['net_worth'], $gain['profit']]);
 
         // A rejected request deposits nothing.

@@ -227,31 +227,42 @@ class MarketController extends Controller
     }
 
     /**
-     * The whales list. Without ?period: members ranked by net worth (cash,
-     * cash held by open orders, and shares at the last price, less bank debt).
-     * With ?period=day|week|month|quarter|year: ranked by what they earned
-     * by trading over that period, with money and shares that came from
-     * outside the market left out. Bot accounts never appear.
+     * The whales list. Amounts of cash are never shown, and holdings appear
+     * as company names and weights only.
+     *
+     * Without ?period: every member ranked by net worth (cash and shares at
+     * the last price, less bank debt). With ?period=day|week|month|quarter|
+     * year: the ten best and the ten worst by what they earned from trading
+     * over that period, as a percentage; money and shares that came from
+     * outside the market are left out. Bot accounts never appear.
      */
     public function leaderboard(Request $request): JsonResponse
     {
         $period = $request->query('period');
+        $holdings = \App\Services\Networth::holdings();
         if ($period !== null && $period !== 'worth') {
             abort_unless(isset(\App\Services\Networth::PERIODS[$period]), 422, 'فترة غير معروفة');
-            $rank = 0;
+            $all = \App\Services\Networth::gains($period);   // best first
+            $row = fn (array $t, int $rank) => [
+                'rank' => $rank, 'user_id' => $t['user_id'], 'alias' => $t['alias'], 'profit_bps' => $t['profit_bps'],
+                'since' => $t['since'], 'top' => $holdings[$t['user_id']] ?? [],
+            ];
+            $winners = array_slice(array_values(array_filter($all, fn ($t) => $t['profit_bps'] > 0)), 0, 10);
+            $losers = array_slice(array_reverse(array_values(array_filter($all, fn ($t) => $t['profit_bps'] < 0))), 0, 10);
 
-            return response()->json(['period' => $period, 'traders' => array_map(
-                function ($t) use (&$rank) { return ['rank' => ++$rank] + $t; },
-                array_slice(\App\Services\Networth::gains($period), 0, 50))]);
+            return response()->json([
+                'period' => $period,
+                'winners' => array_map($row, $winners, array_keys($winners) ? range(1, count($winners)) : []),
+                'losers' => array_map($row, $losers, array_keys($losers) ? range(1, count($losers)) : []),
+            ]);
         }
         $rank = 0;
-        $traders = array_map(function ($r) use (&$rank) {
+        $traders = array_map(function ($r) use (&$rank, $holdings) {
             return [
                 'rank' => ++$rank, 'user_id' => (int) $r->id, 'alias' => $r->alias,
-                'net_worth' => (int) $r->net_worth, 'cash' => (int) $r->cash,
-                'stocks' => (int) $r->stocks, 'holdings' => (int) $r->holdings,
+                'net_worth' => (int) $r->net_worth, 'holdings' => (int) $r->holdings, 'top' => $holdings[$r->id] ?? [],
             ];
-        }, array_slice(\App\Services\Networth::now(), 0, 50));
+        }, \App\Services\Networth::now());
 
         return response()->json(['traders' => $traders]);
     }

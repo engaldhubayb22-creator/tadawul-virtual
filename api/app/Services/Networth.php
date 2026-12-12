@@ -62,6 +62,38 @@ class Networth
             SQL);
     }
 
+    /**
+     * What each member holds, as names and weights only: the share of their
+     * stock portfolio in each company, largest first. No quantities or values.
+     * @return array<int, list<array{symbol: string, name: string, bps: int}>>
+     */
+    public static function holdings(int $top = 5): array
+    {
+        $rows = DB::select(<<<'SQL'
+            SELECT p.user_id, c.symbol, c.name, p.qty * COALESCE(
+                    (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                    (SELECT COALESCE(close, prev_close) FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
+                    c.ref_price) AS value
+            FROM positions p
+            JOIN users u ON u.id = p.user_id AND u.role <> 'bot' AND u.status = 'active'
+            JOIN companies c ON c.id = p.company_id
+            WHERE p.qty > 0
+            ORDER BY p.user_id, value DESC
+            SQL);
+        $total = [];
+        foreach ($rows as $r) {
+            $total[$r->user_id] = ($total[$r->user_id] ?? 0) + (int) $r->value;
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            if (count($out[$r->user_id] ?? []) < $top && $total[$r->user_id] > 0) {
+                $out[$r->user_id][] = ['symbol' => $r->symbol, 'name' => $r->name, 'bps' => (int) round((int) $r->value * 10000 / $total[$r->user_id])];
+            }
+        }
+
+        return $out;
+    }
+
     /** Money or shares (at their value) that entered (+) or left (-) a member's account from outside the market. */
     public static function flow(int $userId, int $amount, string $kind): void
     {
