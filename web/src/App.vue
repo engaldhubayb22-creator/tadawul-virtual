@@ -137,11 +137,15 @@ const time = (ms) => new Date(ms).toLocaleTimeString('en-GB', { timeZone: state.
 
 
 // ---- news, whales and top holders: refreshed on a slow timer while visible
-function refreshTab() {
+let accountTick = 0
+// now = true when the member just changed page, tab or share; false on the timer.
+function refreshTab(now = false) {
   // Allocations and refunds change the account without any order event, so
   // the account tabs reload on their own too.
   const on = page.value
-  if (state.token && ['market', 'portfolio', 'orders', 'ipos', 'bank'].includes(on)) loadAccount().catch(() => {})
+  // Fills and cancels reload the account through the live feed as they happen;
+  // this slower reload only catches changes made without an order (allocations, refunds).
+  if (state.token && ['market', 'portfolio', 'orders', 'ipos', 'bank'].includes(on) && (now || ++accountTick % 3 === 0)) loadAccount().catch(() => {})
   if (on === 'mytrades') loadMyTrades().catch(() => {})
   if (on === 'bank') loadBank().catch(() => {})
   // Loans against pledged shares: always on the bank page, elsewhere only while there is one to watch.
@@ -156,8 +160,8 @@ function refreshTab() {
   if (on === 'market' && tab.value === 'holders' && state.selected) loadHolders(state.selected).catch(() => {})
   if (on === 'holders' && state.selected) loadHolders(state.selected, 100).catch(() => {})
 }
-watch([page, tab, () => state.selected], refreshTab)
-setInterval(refreshTab, 10000)
+watch([page, tab, () => state.selected], () => refreshTab(true))
+setInterval(() => refreshTab(), 10000)
 // The market-wide trades page follows the market closely while it is open.
 setInterval(() => { if (page.value === 'alltrades') loadMarketTrades().catch(() => {}) }, 2000)
 

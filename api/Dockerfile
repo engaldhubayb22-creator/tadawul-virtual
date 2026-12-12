@@ -28,6 +28,9 @@ COPY db/ /var/www/db/
 RUN php artisan package:discover --ansi \
  && mkdir -p storage/app/forum \
  && chown -R www-data:www-data storage bootstrap/cache
+# More workers than the default five, so page requests do not queue behind each other.
+RUN printf '[www]\npm = dynamic\npm.max_children = 20\npm.start_servers = 6\npm.min_spare_servers = 4\npm.max_spare_servers = 10\npm.max_requests = 2000\n' \
+    > /usr/local/etc/php-fpm.d/zz-tadawul.conf
 USER www-data
 # Cache the configuration with the real environment, then serve.
 CMD ["sh", "-c", "php artisan config:cache && php artisan route:cache && exec php-fpm"]

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Ledger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -193,6 +194,20 @@ class MarketController extends Controller
         $before = $request->query('before');
         abort_if($before !== null && ! ctype_digit((string) $before), 422, 'قيمة before غير صحيحة');
 
+        // Every member looking at the same chart gets the same bars, and the
+        // open bar moves on the page with the live feed: a few seconds of
+        // reuse takes this query off the database almost entirely.
+        $realDay = Ledger::setting(\App\Services\RealHistory::FLAG);
+        $key = "candles:{$company->id}:$interval:$limit:".($before ?? 'now').':'.($realDay ?? '-');
+
+        return response()->json(Cache::remember($key, is_int($width) ? 3 : 15, fn () => [
+            'symbol' => $company->symbol, 'interval' => $interval,
+            'candles' => $this->candleRows($company, $width, $limit, $before, $tz, $realDay),
+        ]));
+    }
+
+    private function candleRows(object $company, int|string $width, int $limit, ?string $before, string $tz, mixed $realDay): array
+    {
         $bind = ['company' => $company->id, 'limit' => $limit];
         $where = '';
         if ($before !== null) {
@@ -201,7 +216,7 @@ class MarketController extends Controller
         }
         if (is_int($width)) {
             $bucket = "date_bin(interval '$width minutes', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+03')";
-            if ($realDay = Ledger::setting(\App\Services\RealHistory::FLAG)) {
+            if ($realDay) {
                 $where .= ' AND bucket >= ((:real_day::date + 1)::timestamp AT TIME ZONE :tz)';
                 $bind += ['real_day' => $realDay, 'tz' => $tz];
             }
@@ -211,6 +226,15 @@ class MarketController extends Controller
                 ? "(date_trunc('week', (bucket AT TIME ZONE :tz) + interval '1 day') - interval '1 day') AT TIME ZONE :tz2"
                 : "date_trunc('$width', bucket AT TIME ZONE :tz) AT TIME ZONE :tz2";
             $bind += ['tz' => $tz, 'tz2' => $tz];
+            // Only as far back as the bars asked for can reach, with room for
+            // weekends and holidays, instead of the company's whole history.
+            $days = (int) ceil($limit * ['day' => 2.0, 'week' => 7.5, 'month' => 32][$width]) + 15;
+            $where .= $before !== null
+                ? " AND bucket >= to_timestamp(:before2::double precision / 1000) - make_interval(days => $days)"
+                : " AND bucket >= now() - make_interval(days => $days)";
+            if ($before !== null) {
+                $bind['before2'] = $before;
+            }
         }
         $rows = DB::select(<<<SQL
             SELECT $bucket AS bucket, (array_agg(open ORDER BY bucket))[1] AS open, max(high) AS high, min(low) AS low,
@@ -220,10 +244,10 @@ class MarketController extends Controller
             GROUP BY 1 ORDER BY 1 DESC LIMIT :limit
             SQL, $bind);
 
-        return response()->json(['symbol' => $company->symbol, 'interval' => $interval, 'candles' => array_map(fn ($r) => [
+        return array_map(fn ($r) => [
             'bucket' => $r->bucket, 'open' => (int) $r->open, 'high' => (int) $r->high, 'low' => (int) $r->low,
             'close' => (int) $r->close, 'volume' => (int) $r->volume,
-        ], array_reverse($rows))]);
+        ], array_reverse($rows));
     }
 
     /**

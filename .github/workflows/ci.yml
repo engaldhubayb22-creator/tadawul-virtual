@@ -1,0 +1,31 @@
+name: CI
+
+# Builds and tests the matching engine on every push. The tests use a
+# throwaway PostgreSQL that exists only for this run: never the site's.
+on:
+  push:
+    branches: ['**']
+    paths: ['engine/**', 'db/**', '.github/workflows/ci.yml']
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: tadawul, POSTGRES_PASSWORD: tadawul_dev, POSTGRES_DB: tadawul_test }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U tadawul" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: engine/go.mod, cache-dependency-path: engine/go.sum }
+      - name: Build and vet
+        working-directory: engine
+        run: go build ./... && go vet ./...
+      - name: Test
+        working-directory: engine
+        env:
+          TEST_DATABASE_URL: postgres://tadawul:tadawul_dev@localhost:5432/tadawul_test?sslmode=disable
+        run: go test -race ./...

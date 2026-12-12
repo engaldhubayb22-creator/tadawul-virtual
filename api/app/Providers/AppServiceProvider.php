@@ -25,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
         // Order entry and cancels: fast enough for one-click trading, slow
         // enough that one account cannot flood the book.
         // Chat: a message every few seconds is conversation, more is flooding.
+        \Laravel\Sanctum\Sanctum::usePersonalAccessTokenModel(\App\Models\AccessToken::class);
+
         RateLimiter::for('chat', fn (Request $request) => Limit::perMinute(20)->by('chat:'.$request->user()?->id));
         RateLimiter::for('forum', fn (Request $request) => Limit::perMinute(6)->by('forum:'.$request->user()?->id));
         RateLimiter::for('uploads', fn (Request $request) => [

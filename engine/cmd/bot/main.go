@@ -114,6 +114,8 @@ func main() {
 
 	skipped := 0
 	cycle := 0
+	cachedOn := true
+	var cachedSyms []sym
 	ticker := time.NewTicker(time.Duration(interval) * time.Millisecond)
 	defer ticker.Stop()
 	log.Printf("bot running, cycle every %d ms", interval)
@@ -135,18 +137,24 @@ func main() {
 			}
 			continue
 		}
-		on, syms, err := load(ctx, db, mm)
-		if err != nil {
-			log.Printf("load: %v", err)
-			continue
+		// The full list costs a price lookup per company, and each company
+		// only gets its turn every half minute or so: read it every fifth cycle.
+		cycle++
+		if cachedSyms == nil || cycle%5 == 0 {
+			freshOn, fresh, err := load(ctx, db, mm)
+			if err != nil {
+				log.Printf("load: %v", err)
+				continue
+			}
+			cachedOn, cachedSyms = freshOn, fresh
 		}
+		on, syms := cachedOn, cachedSyms
 		// With hundreds of companies, quoting all of them every cycle would
 		// flood the engine: take about ten a cycle, each in its turn.
 		turns := len(syms) / 10
 		if turns < 1 {
 			turns = 1
 		}
-		cycle++
 		for i, s := range syms {
 			if _, ok := base[s.id]; !ok {
 				base[s.id] = s.inventory

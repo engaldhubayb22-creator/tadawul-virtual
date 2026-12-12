@@ -174,6 +174,8 @@ CREATE TABLE orders (
 
 CREATE INDEX orders_user_open ON orders (user_id, id)
     WHERE status IN ('new', 'open', 'partial');
+-- A member's own orders, newest first.
+CREATE INDEX orders_user_all ON orders (user_id, id);
 CREATE INDEX orders_company_open ON orders (company_id, id)
     WHERE status IN ('new', 'open', 'partial');
 
