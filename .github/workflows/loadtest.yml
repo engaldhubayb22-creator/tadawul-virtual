@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 40
     env:
       STAGES: "50 100 200 400"
+      TARGET: "200"
       HOST: ${{ vars.DEPLOY_HOST || '138.68.89.104' }}
       APP: /opt/tadawul-virtual
     steps:
@@ -45,10 +46,16 @@ jobs:
             sample
             ok=0; wait $pid || ok=$?
             grep -E "name:|http_req_duration|http_req_failed|http_reqs|order_ms|orders_sent|feed_messages|ws_sessions|checks|✗|✓|level=error" k6-$vus.log | head -30
-            if [ $ok -ne 0 ]; then echo "==== stopped at $vus members: the limits were crossed"; break; fi
+            if [ $ok -ne 0 ]; then
+              echo "==== stopped at $vus members: the limits were crossed"
+              # Crossing them at or below the number the site must carry is a failed test, not a finding.
+              if [ $vus -le ${TARGET:-200} ]; then failed=1; fi
+              break
+            fi
             sleep 20
           done
           echo "==== after"; sleep 30; sample
+          if [ "${failed:-0}" = 1 ]; then echo "::error::The site did not carry ${TARGET:-200} members within the limits."; exit 1; fi
       - name: Retire the test members
         if: always()
         run: |

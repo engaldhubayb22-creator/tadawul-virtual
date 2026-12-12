@@ -1,7 +1,7 @@
 // Load test: each virtual user behaves like one member with the market screen
 // open. It loads the market, keeps a live feed, follows a share, refreshes its
 // account every ten seconds, switches share now and then, and some of them
-// trade a few shares at a time.
+// trade a few shares at a time. Keep it in step with what web/src really requests.
 //
 //   k6 run -e BASE=http://host -e TOKENS=tokens.txt -e VUS=100 -e SECONDS=90 members.js
 import http from 'k6/http'
@@ -57,7 +57,9 @@ export default function () {
     let tick = 0
     socket.setInterval(() => {
       tick++
-      get('/portfolio', 'poll'); get('/orders?status=open', 'poll')
+      // The page reloads the account every 30 seconds as a safety net; real
+      // changes arrive through the live feed (see the order below).
+      if (tick % 3 === 0) { get('/portfolio', 'poll'); get('/orders?status=open', 'poll') }
       if (tick % 2 === 0) {                       // every 20 seconds: look at another share
         current = companies[Math.floor(Math.random() * companies.length)]
         socket.send(JSON.stringify({ op: 'sub', ch: ['book:' + current.symbol, 'trades:' + current.symbol] }))
@@ -68,6 +70,7 @@ export default function () {
         const res = http.post(BASE + '/api/v1/orders', JSON.stringify({ symbol: current.symbol, side, kind: 'market', qty: 1 + Math.floor(Math.random() * 5), tif: 'ioc' }),
           { ...auth, tags: { kind: 'order', name: '/orders' }, responseCallback: http.expectedStatuses(200, 201, 202, 422) })
         orders.add(1); orderTime.add(res.timings.duration)
+        get('/portfolio', 'poll'); get('/orders?status=open', 'poll')   // what the page does when the order's result arrives
       }
       if (Date.now() - started > (SECONDS - 12) * 1000) socket.close()
     }, 10000)

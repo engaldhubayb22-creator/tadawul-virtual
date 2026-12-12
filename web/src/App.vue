@@ -160,7 +160,13 @@ function refreshTab(now = false) {
   if (on === 'market' && tab.value === 'holders' && state.selected) loadHolders(state.selected).catch(() => {})
   if (on === 'holders' && state.selected) loadHolders(state.selected, 100).catch(() => {})
 }
-watch([page, tab, () => state.selected], () => refreshTab(true))
+watch([page, tab, () => state.accountSeq], () => refreshTab(true))
+// Another share: only what belongs to the share reloads, never the account.
+watch(() => state.selected, () => {
+  const on = page.value
+  if (on === 'market' && tab.value === 'holders' && state.selected) loadHolders(state.selected).catch(() => {})
+  if (on === 'holders' && state.selected) loadHolders(state.selected, 100).catch(() => {})
+})
 setInterval(() => refreshTab(), 10000)
 // The market-wide trades page follows the market closely while it is open.
 setInterval(() => { if (page.value === 'alltrades') loadMarketTrades().catch(() => {}) }, 2000)

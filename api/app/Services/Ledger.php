@@ -35,8 +35,9 @@ class Ledger
         if ($amount <= 0) {
             return;
         }
-        DB::update('UPDATE ledger_accounts SET balance = balance - ? WHERE id = ?', [$amount, $from]);
-        DB::update('UPDATE ledger_accounts SET balance = balance + ? WHERE id = ?', [$amount, $to]);
+        $payer = DB::select('UPDATE ledger_accounts SET balance = balance - ? WHERE id = ? RETURNING user_id', [$amount, $from]);
+        $payee = DB::select('UPDATE ledger_accounts SET balance = balance + ? WHERE id = ? RETURNING user_id', [$amount, $to]);
+        Live::account($payer[0]->user_id ?? null, $payee[0]->user_id ?? null);
         DB::table('ledger_entries')->insert([
             'debit_account_id' => $from,
             'credit_account_id' => $to,

@@ -64,6 +64,11 @@ type tickMsg struct {
 	Side   string `json:"side"`
 }
 
+// accountMsg tells a member's pages to reload their account.
+type accountMsg struct {
+	Account bool `json:"account"`
+}
+
 type orderMsg struct {
 	OrderID   int64  `json:"order_id"`
 	Symbol    string `json:"symbol,omitempty"`
@@ -160,6 +165,14 @@ func (h *Hub) Dispatch(ev service.Event) {
 		ch := "chat:" + ev.Room
 		h.broadcast(ch, encode(ch, chatMsg{ID: ev.ID, Alias: ev.Alias, Text: ev.Text,
 			Deleted: ev.Type == "chat_delete", At: h.Now().UnixMilli()}))
+	case "account":
+		// The member's money or holdings changed outside an order (a deposit,
+		// an allocation, a loan): their pages reload the account.
+		if ev.UserID <= 0 {
+			return
+		}
+		ch := "user:" + strconv.FormatInt(ev.UserID, 10)
+		h.broadcast(ch, encode(ch, accountMsg{Account: true}))
 	case "order":
 		if ev.UserID <= 0 {
 			return

@@ -15,6 +15,7 @@ export const state = reactive({
   user: null,
   balances: { cash: 0, reserved: 0 },
   market: { open: '10:00', close: '22:00', timezone: 'Asia/Riyadh' },
+  accountSeq: 0, // goes up when the server says the account changed outside an order
   whalesPeriod: 'worth',
   gains: { winners: [], losers: [] },
   indexBase: 1000000, // what the general index reads at the listing prices, x 100
@@ -378,7 +379,7 @@ export function connect() {
     if (m.ch === 'ticker') return onTicker(m.data)
     if (m.ch.startsWith('book:')) return onBook(m.data)
     if (m.ch.startsWith('trades:')) return onTradeMsg(m.data)
-    if (m.ch.startsWith('user:')) return onOrder(m.data)
+    if (m.ch.startsWith('user:')) return m.data.account ? onAccount() : onOrder(m.data)
     if (m.ch.startsWith('chat:')) return onChat(m.ch.slice(5), m.data)
   }
 }
@@ -422,6 +423,13 @@ function onChat(room, m) {
   if (state.chat.some((x) => x.id === m.id)) return
   state.chat.push({ id: m.id, alias: m.alias, text: m.text })
   if (state.chat.length > 150) state.chat.splice(0, state.chat.length - 150)
+}
+
+// Money or holdings changed without an order (a deposit, an allocation, a loan).
+let accountTimer = null
+function onAccount() {
+  clearTimeout(accountTimer) // cash and shares often change together: reload once
+  accountTimer = setTimeout(() => { state.accountSeq++ }, 150)
 }
 
 function onOrder(o) {

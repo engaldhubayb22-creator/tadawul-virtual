@@ -194,6 +194,8 @@ CREATE TABLE trades (
 );
 
 CREATE INDEX trades_company_time ON trades (company_id, executed_at DESC);
+-- The last trade of a company, asked for all over the site.
+CREATE INDEX trades_company_latest ON trades (company_id, id DESC);
 CREATE INDEX trades_buy_user     ON trades (buy_user_id, id);
 CREATE INDEX trades_sell_user    ON trades (sell_user_id, id);
 -- Deleting an order checks that no trade points at it.

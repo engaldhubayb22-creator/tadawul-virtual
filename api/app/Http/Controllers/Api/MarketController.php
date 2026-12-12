@@ -236,13 +236,34 @@ class MarketController extends Controller
                 $bind['before2'] = $before;
             }
         }
-        $rows = DB::select(<<<SQL
-            SELECT $bucket AS bucket, (array_agg(open ORDER BY bucket))[1] AS open, max(high) AS high, min(low) AS low,
-                   (array_agg(close ORDER BY bucket DESC))[1] AS close, sum(volume) AS volume
-            FROM candles
-            WHERE company_id = :company AND interval = '1m'$where
-            GROUP BY 1 ORDER BY 1 DESC LIMIT :limit
-            SQL, $bind);
+        if ($width === 'day' && $realDay) {
+            // Days from the real exchange are stored as one bar each: read them
+            // as they are, and group only the days traded on this site.
+            unset($bind['tz'], $bind['tz2']);
+            $rows = DB::select(<<<SQL
+                WITH p AS (SELECT :ptz::text AS tz, ((:cut::date + 1)::timestamp AT TIME ZONE :ptz2::text) AS cut),
+                base AS (
+                    SELECT bucket AS at, open, high, low, close, volume, bucket >= p.cut AS live,
+                           date_trunc('day', bucket AT TIME ZONE p.tz) AT TIME ZONE p.tz AS day
+                    FROM candles, p
+                    WHERE company_id = :company AND interval = '1m'$where)
+                SELECT * FROM (
+                    SELECT day AS bucket, open, high, low, close, volume FROM base WHERE NOT live
+                    UNION ALL
+                    SELECT day, (array_agg(open ORDER BY at))[1], max(high), min(low),
+                           (array_agg(close ORDER BY at DESC))[1], sum(volume)
+                    FROM base WHERE live GROUP BY day) days
+                ORDER BY bucket DESC LIMIT :limit
+                SQL, $bind + ['ptz' => $tz, 'ptz2' => $tz, 'cut' => $realDay]);
+        } else {
+            $rows = DB::select(<<<SQL
+                SELECT $bucket AS bucket, (array_agg(open ORDER BY bucket))[1] AS open, max(high) AS high, min(low) AS low,
+                       (array_agg(close ORDER BY bucket DESC))[1] AS close, sum(volume) AS volume
+                FROM candles
+                WHERE company_id = :company AND interval = '1m'$where
+                GROUP BY 1 ORDER BY 1 DESC LIMIT :limit
+                SQL, $bind);
+        }
 
         return array_map(fn ($r) => [
             'bucket' => $r->bucket, 'open' => (int) $r->open, 'high' => (int) $r->high, 'low' => (int) $r->low,

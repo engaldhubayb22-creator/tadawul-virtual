@@ -58,6 +58,7 @@ class Shares
              ON CONFLICT (user_id, company_id) DO UPDATE
              SET qty = positions.qty + EXCLUDED.qty, cost_total = positions.cost_total + EXCLUDED.cost_total',
             [$to, $companyId, $qty, $atMarket ? $qty * self::lastPrice($companyId) : $carried]);
+        Live::account($from, $to);
 
         return null;
     }

@@ -34,10 +34,12 @@ class CommunityTest extends TestCase
         return $this->withToken($who['token']);
     }
 
+    /** Chat events on the live stream (account notices travel on it too). */
     private function events(): array
     {
-        return array_map(fn ($f) => json_decode($f['data'], true),
-            array_values(Redis::connection('engine')->xrange('market:events', '-', '+')));
+        return array_values(array_filter(array_map(fn ($e) => json_decode($e['data'], true),
+            array_values(Redis::connection('engine')->xrange('market:events', '-', '+'))),
+            fn ($e) => str_starts_with($e['type'], 'chat')));
     }
 
     public function test_chat_message_is_stored_and_published_to_the_room(): void
@@ -53,6 +55,23 @@ class CommunityTest extends TestCase
         $this->as($this->user)->postJson('/api/v1/chat/general', ['text' => str_repeat('ا', 301)])->assertStatus(422);
         $this->as($this->user)->postJson('/api/v1/chat/general', ['text' => '   '])->assertStatus(422);
         $this->assertSame(1, DB::table('chat_messages')->count());
+    }
+
+    public function test_money_moved_outside_an_order_is_announced_to_its_owner_after_commit(): void
+    {
+        $user = DB::table('users')->insertGetId(['name' => 'm', 'alias' => 'm1', 'mobile' => '0500000091', 'password' => 'x']);
+        $notices = fn () => array_values(array_filter(array_map(fn ($e) => json_decode($e['data'], true),
+            array_values(Redis::connection('engine')->xrange('market:events', '-', '+'))), fn ($e) => $e['type'] === 'account'));
+        Redis::connection('engine')->del('market:events');
+
+        DB::beginTransaction();
+        \App\Services\Ledger::grantStartingBalance($user);
+        $this->assertSame([], $notices());                       // nothing until the money has really moved
+        DB::rollBack();
+        $this->assertSame([], $notices());                       // and nothing for a move that was undone
+
+        DB::transaction(fn () => \App\Services\Ledger::grantStartingBalance($user));
+        $this->assertSame([['type' => 'account', 'user_id' => $user]], $notices());
     }
 
     public function test_moderation_delete_and_mute(): void

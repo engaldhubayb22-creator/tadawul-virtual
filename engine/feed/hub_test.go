@@ -183,6 +183,13 @@ func TestOrderUpdatesArePrivate(t *testing.T) {
 	if m.Ch != "user:7" || o.OrderID != 42 || o.Status != "filled" || o.Key != "k" {
 		t.Fatalf("owner got %+v %s", m, m.Data)
 	}
+
+	// A change to the account outside an order reaches only its owner too.
+	h.Dispatch(service.Event{Type: "account", UserID: 7})
+	m = read(t, owner)
+	if m.Ch != "user:7" || string(m.Data) != `{"account":true}` {
+		t.Fatalf("owner got %+v %s", m, m.Data)
+	}
 	expectNothing(t, stranger)
 	expectNothing(t, guest)
 }
