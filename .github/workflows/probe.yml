@@ -23,16 +23,16 @@ jobs:
           ssh-keyscan -T 30 -H "$HOST" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy root@"$HOST" 'bash -s' <<'REMOTE'
           cd /opt/tadawul-virtual
-          C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"
+          C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"; x() { x "$@" </dev/null; }
           echo "== machine"; nproc; cut -d" " -f1-3 /proc/loadavg; grep -m1 "model name" /proc/cpuinfo
-          echo "== php"; $C exec -T api php -i | grep -E "^opcache.enable |^opcache.jit |^opcache.memory_consumption|^opcache.validate_timestamps" ; $C exec -T api sh -c 'ps aux | grep -c "php-fpm: pool"'
-          T=$($C exec -T api php artisan loadtest up 1 | tail -1)
+          echo "== php"; x api php -i | grep -E "^opcache.enable |^opcache.jit |^opcache.memory_consumption|^opcache.validate_timestamps" ; x api sh -c 'ps aux | grep -c "php-fpm: pool"'
+          T=$(x api php artisan loadtest up 1 | tail -1)
           t() { for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w "%{time_total} " -H "Authorization: Bearer $T" -H "Accept: application/json" "http://127.0.0.1/api/v1$1"; done; echo " $1"; }
           echo "== seconds per request, six in a row, nothing else running"
           t /news; t /me; t /market; t "/market/2010/candles?interval=1d&limit=1000"; t "/market/1120/candles?interval=1m&limit=1000"
           t /market/2010/depth; t "/market/2010/trades?limit=40"; t /portfolio; t "/orders?status=open"; t /pledges; t /leaderboard
           echo "== static file"; for i in 1 2 3; do curl -s -o /dev/null -w "%{time_total} " http://127.0.0.1/; done; echo
           echo "== database, per statement"
-          $C exec -T postgres psql -U tadawul -d tadawul -At -c "\timing on" -c "SELECT count(*) FROM trades" -c "SELECT count(*) FROM orders" -c "SELECT price FROM trades WHERE company_id = (SELECT id FROM companies WHERE symbol='2010') ORDER BY id DESC LIMIT 1" -c "SELECT count(*) FROM candles WHERE interval='1m' AND bucket > now() - interval '1 day'" 2>&1 | grep -v "^Timing"
-          $C exec -T api php artisan loadtest down
+          x postgres psql -U tadawul -d tadawul -At -c "\timing on" -c "SELECT count(*) FROM trades" -c "SELECT count(*) FROM orders" -c "SELECT price FROM trades WHERE company_id = (SELECT id FROM companies WHERE symbol='2010') ORDER BY id DESC LIMIT 1" -c "SELECT count(*) FROM candles WHERE interval='1m' AND bucket > now() - interval '1 day'" 2>&1 | grep -v "^Timing"
+          x api php artisan loadtest down
           REMOTE
