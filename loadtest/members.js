@@ -17,7 +17,12 @@ const SECONDS = Number(__ENV.SECONDS || 90)
 
 export const options = {
   scenarios: { members: { executor: 'constant-vus', vus: VUS, duration: SECONDS + 's', gracefulStop: '10s' } },
-  thresholds: { http_req_failed: ['rate<0.05'], 'http_req_duration{kind:page}': ['p(95)<4000'] },
+  thresholds: {
+    http_req_failed: ['rate<0.05'], 'http_req_duration{kind:page}': ['p(95)<4000'],
+    // Named so each request type gets its own line in the summary.
+    ...Object.fromEntries(['/market', '/market/:s/depth', '/market/:s/trades', '/market/:s/candles', '/me', '/news', '/portfolio', '/orders', '/pledges']
+      .map((n) => [`http_req_duration{name:${n}}`, ['max>=0']])),
+  },
   summaryTrendStats: ['med', 'p(95)', 'max'],
 }
 const orders = new Counter('orders_sent')

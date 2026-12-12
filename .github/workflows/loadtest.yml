@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      STAGES: "100"
       HOST: ${{ vars.DEPLOY_HOST || '138.68.89.104' }}
       APP: /opt/tadawul-virtual
     steps:
@@ -34,13 +35,16 @@ jobs:
         run: |
           sample() { ssh -i ~/.ssh/deploy root@"$HOST" "echo \"server: load \$(cut -d' ' -f1-3 /proc/loadavg), memory used \$(free -m | awk 'NR==2{print \$3}') MB, swap \$(free -m | awk 'NR==3{print \$3}') MB\"; docker stats --no-stream --format '  {{.Name}} cpu {{.CPUPerc}} mem {{.MemUsage}}' | sort -t' ' -k5 -r | head -6" 2>&1 || true; }
           echo "==== idle"; sample
-          for vus in 50 100 200 400 800; do
+          for vus in ${STAGES:-50 100 200 400 800}; do
             echo "==== $vus members"
             ./k6 run --quiet -e BASE="http://$HOST" -e TOKENS="$PWD/tokens.txt" -e VUS=$vus -e SECONDS=90 loadtest/members.js > k6-$vus.log 2>&1 &
             pid=$!
-            sleep 45; sample; sleep 25; sample
+            sleep 30; sample
+            # What the database is busy with: forty looks, three quarters of a second apart.
+            ssh -i ~/.ssh/deploy root@"$HOST" "cd $APP && for i in \$(seq 1 40); do docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T postgres psql -U tadawul -d tadawul -At -c \"SELECT left(regexp_replace(query, '\\s+', ' ', 'g'), 110) FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid()\"; sleep 0.75; done | sort | uniq -c | sort -rn | head -14" 2>&1 || true
+            sample
             ok=0; wait $pid || ok=$?
-            grep -E "http_req_duration|http_req_failed|http_reqs|order_ms|orders_sent|feed_messages|ws_sessions|checks|✗|✓|level=error" k6-$vus.log | head -30
+            grep -E "name:|http_req_duration|http_req_failed|http_reqs|order_ms|orders_sent|feed_messages|ws_sessions|checks|✗|✓|level=error" k6-$vus.log | head -30
             if [ $ok -ne 0 ]; then echo "==== stopped at $vus members: the limits were crossed"; break; fi
             sleep 20
           done
