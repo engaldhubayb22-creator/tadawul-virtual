@@ -26,21 +26,12 @@ jobs:
           C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"; x() { docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T "$@" </dev/null; }
           echo "== machine"; nproc; cut -d" " -f1-3 /proc/loadavg; grep -m1 "model name" /proc/cpuinfo
           echo "== php"; x api php -i | grep -E "^opcache.enable |^opcache.jit |^opcache.memory_consumption|^opcache.validate_timestamps" ; x api sh -c 'ps aux | grep -c "php-fpm: pool"'
-          T=$(x api php artisan loadtest up 1 | tail -1)
-          A="http://127.0.0.1/api/v1"; H1="Authorization: Bearer $T"; H2="Accept: application/json"; H3="Content-Type: application/json"
-          j() { python3 -c "import sys,json; d=json.load(sys.stdin); $1"; }
-          echo "== pages"; for u in /market /assemblies "/orders?status=open"; do curl -s -o /dev/null -w "%{http_code} %{time_total} $u\n" -H "$H1" -H "$H2" "$A$u"; done
-          LOW=$(curl -s -H "$H2" $A/market | j "c=[x for x in d['companies'] if x['symbol']=='2010'][0]; print(c['low_limit'], c['last'])")
-          echo "2010 low_limit last: $LOW"; P=$(echo $LOW | cut -d' ' -f1)
-          echo "== place a 3-day buy at the lower limit"; curl -s -X POST -H "$H1" -H "$H2" -H "$H3" -d "{\"symbol\":\"2010\",\"side\":\"buy\",\"kind\":\"limit\",\"price\":$P,\"qty\":7,\"days\":3}" $A/orders; echo; sleep 3
-          O=$(curl -s -H "$H1" -H "$H2" "$A/orders?status=open"); echo "$O" | cut -c1-400
-          ID=$(echo "$O" | j "print(d['orders'][0]['id'])"); P2=$(echo "$O" | j "o=d['orders'][0]; print(o['price'])")
-          echo "== change it: qty 7 -> 9"; curl -s -X PUT -H "$H1" -H "$H2" -H "$H3" -d "{\"price\":$P2,\"qty\":9}" $A/orders/$ID; echo; sleep 3
-          curl -s -H "$H1" -H "$H2" "$A/orders" | j "print([(o['id'],o['status'],o['qty'],o['price'],o['tif'],o['expires_on']) for o in d['orders']])"
-          echo "== tables"; x postgres psql -U tadawul -d tadawul -At -c "SELECT count(*) FROM order_validity" -c "SELECT count(*) FROM assemblies" -c "SELECT count(*) FROM companies WHERE price_reset_id <> 0" -c "SELECT count(*) AS trades_last_minute FROM trades WHERE executed_at > now() - interval '1 minute'"
-          x api php artisan loadtest down
-          echo "== after retiring the test member"; x postgres psql -U tadawul -d tadawul -At -c "SELECT status, count(*) FROM orders WHERE user_id = (SELECT id FROM users WHERE alias = 'lt_0001') GROUP BY 1" -c "SELECT sum(balance) FROM ledger_accounts"
-          echo "== scheduler log"; docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --tail 12 scheduler </dev/null 2>&1 | cut -c1-200
-          echo "== engine log"; docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --tail 5 engine </dev/null 2>&1 | cut -c1-200
+          sleep 70
+          A="http://127.0.0.1/api/v1"
+          echo "== home"; for i in 1 2 3; do curl -s -o /dev/null -w "%{http_code} %{time_total}  " -H "Accept: application/json" $A/home; done; echo
+          curl -s -H "Accept: application/json" $A/home | python3 -c "import sys,json; d=json.load(sys.stdin); print('points',len(d['index_points']), d['index_points'][-1:], 'ranges',len(d['ranges']), list(d['ranges'].items())[:2], 'threads',len(d['threads']), 'whales',[(w['alias'],len(w['top'])) for w in d['whales']])"
+          echo "== market"; for i in 1 2 3; do curl -s -o /dev/null -w "%{http_code} %{time_total}  " -H "Accept: application/json" $A/market; done; echo
+          echo "== scheduler"; docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --tail 40 scheduler </dev/null 2>&1 | grep -E "home:sample|FAIL" | tail -3 | cut -c1-160
+          x postgres psql -U tadawul -d tadawul -At -c "SELECT count(*) AS trades_last_minute FROM trades WHERE executed_at > now() - interval '1 minute'"
           cut -d" " -f1-3 /proc/loadavg
           REMOTE
