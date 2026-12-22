@@ -4,6 +4,7 @@ import AdminPanel from './AdminPanel.vue'
 import BankPage from './BankPage.vue'
 import CompanyPage from './CompanyPage.vue'
 import ForumPage from './ForumPage.vue'
+import AssembliesPage from './AssembliesPage.vue'
 import AuthModal from './AuthModal.vue'
 import ChartPanel from './ChartPanel.vue'
 import { nearestTicks, tickFor } from './ticks'
@@ -55,7 +56,8 @@ const menu = computed(() => [
     { id: 'companies', label: 'الشركات' },
     { id: 'alltrades', label: 'صفقات السوق' },
     { id: 'holders', label: 'ملاك الأسهم' },
-    { id: 'ipos', label: 'الاكتتابات' }] },
+    { id: 'ipos', label: 'الاكتتابات' },
+    { id: 'assemblies', label: 'الجمعيات العامة' }] },
   ...(state.user ? [{ title: 'حسابي', items: [
     { id: 'portfolio', label: 'محفظتي' },
     { id: 'orders', label: 'أوامري' },
@@ -98,6 +100,9 @@ const sectors = computed(() => {
   return Object.values(by).map((s) => ({ ...s, change: s.prev ? ((s.now - s.prev) / s.prev) * 100 : 0 })).sort((a, b) => b.change - a.change)
 })
 setInterval(() => { if (page.value === 'home' && !document.hidden) loadMarket().catch(() => {}) }, 30000)
+// Elsewhere a slow re-read is enough: it picks up what no trade announces, such as
+// a reference price changed by a bonus issue or a company halted or listed.
+setInterval(() => { if (page.value !== 'home' && !document.hidden) loadMarket().catch(() => {}) }, 120000)
 function show(symbol) { select(symbol); page.value = 'market' }
 // Panel under the chart on the market page: my open orders or the top holders.
 const tab = ref('holders')
@@ -626,6 +631,7 @@ onMounted(async () => {
       </section>
     </template>
     <BankPage v-else-if="page === 'bank' && state.user" />
+    <AssembliesPage v-else-if="page === 'assemblies'" @open="show" />
     <section v-else-if="page === 'holders'" class="panel">
       <h2>ملاك الأسهم
         <select class="pick" :value="state.selected" @change="select($event.target.value)">

@@ -24,3 +24,7 @@ Artisan::command('inspire', function () {
 
 // What each member is worth, kept per day for the daily to yearly gains lists.
 \Illuminate\Support\Facades\Schedule::command('networth:snapshot')->everyTenMinutes()->withoutOverlapping();
+
+// General assemblies: count the votes at the meeting, record the entitled
+// holders, add bonus shares and pay dividends on their day.
+\Illuminate\Support\Facades\Schedule::command('assemblies:run')->everyMinute()->withoutOverlapping();

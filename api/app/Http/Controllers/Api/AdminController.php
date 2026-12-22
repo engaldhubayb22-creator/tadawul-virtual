@@ -224,7 +224,7 @@ class AdminController extends Controller
                 'impact_bps' => $data['impact_bps'], 'created_by' => $request->user()->id,
             ]);
             if ($data['impact_bps'] !== 0) {
-                $last = (int) (DB::table('trades')->where('company_id', $company->id)->orderByDesc('id')->value('price')
+                $last = (int) (DB::table('trades')->where('company_id', $company->id)->where('id', '>', $company->price_reset_id)->orderByDesc('id')->value('price')
                     ?? DB::table('daily_stats')->where('company_id', $company->id)->orderByDesc('trade_date')->value('prev_close')
                     ?? $company->ref_price);
                 $tick = (int) $company->tick_size;

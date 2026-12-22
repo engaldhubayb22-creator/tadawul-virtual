@@ -27,6 +27,7 @@ Route::prefix('v1')->group(function () {
     Route::get('news', [MarketController::class, 'news']);
     Route::get('leaderboard', [MarketController::class, 'leaderboard']);
     Route::get('ipos', [IpoController::class, 'index']);
+    Route::get('assemblies', [\App\Http\Controllers\Api\AssemblyController::class, 'index']);
     Route::get('chat/{room}', [CommunityController::class, 'chatHistory']);
     Route::get('forum/boards', [ForumController::class, 'index']);
     Route::get('forum/files/{id}', [ForumController::class, 'file'])->whereNumber('id');
@@ -49,6 +50,7 @@ Route::prefix('v1')->group(function () {
         Route::post('pledges', [PledgeController::class, 'store'])->middleware('throttle:orders');
         Route::post('pledges/{id}/repay', [PledgeController::class, 'repay'])->middleware('throttle:orders');
         Route::post('ipos/{id}/subscribe', [IpoController::class, 'subscribe']);
+        Route::post('assemblies/{id}/vote', [\App\Http\Controllers\Api\AssemblyController::class, 'vote'])->whereNumber('id');
         Route::post('chat/{room}', [CommunityController::class, 'chatSend'])->middleware('throttle:chat');
         Route::delete('chat/messages/{id}', [CommunityController::class, 'chatDelete']);
         Route::put('chat/mute/{alias}', [CommunityController::class, 'mute']);
@@ -100,6 +102,8 @@ Route::prefix('v1')->group(function () {
             Route::put('forum/boards/{id}', [ForumController::class, 'updateBoard']);
             Route::delete('forum/boards/{id}', [ForumController::class, 'deleteBoard']);
             Route::put('companies/{symbol}', [AdminController::class, 'companyUpdate']);
+            Route::post('assemblies', [\App\Http\Controllers\Api\AssemblyController::class, 'store']);
+            Route::post('assemblies/{id}/cancel', [\App\Http\Controllers\Api\AssemblyController::class, 'cancel'])->whereNumber('id');
             Route::post('ipos', [IpoController::class, 'store']);
             Route::post('ipos/{id}/allocate', [IpoController::class, 'allocate']);
         });
