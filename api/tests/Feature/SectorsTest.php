@@ -54,4 +54,29 @@ class SectorsTest extends TestCase
         $this->assertSame(4, $data['companies'][0]['trades']);
         $this->assertSame(1, $data['members']);
     }
+
+    public function test_the_home_page_data_and_the_index_sampler(): void
+    {
+        $id = DB::table('companies')->insertGetId(['symbol' => '1120', 'name' => 'الراجحي',
+            'shares_outstanding' => 50000000, 'founder_shares' => 39000000, 'ref_price' => 9500]);
+        DB::table('daily_stats')->insert(['company_id' => $id, 'trade_date' => now('Asia/Riyadh')->toDateString(), 'prev_close' => 9500,
+            'low_limit' => 8550, 'high_limit' => 10450]);
+        DB::insert("INSERT INTO candles (company_id, interval, bucket, open, high, low, close, volume) VALUES
+            (?, '1m', now() - interval '40 days', 8000, 8800, 7900, 8500, 10), (?, '1m', now() - interval '2 years', 3000, 3100, 2000, 3000, 10)", [$id, $id]);
+        $user = DB::table('users')->insertGetId(['name' => 'a', 'alias' => 'هامور', 'mobile' => 'a', 'password' => 'x', 'role' => 'trader']);
+        DB::table('positions')->insert(['user_id' => $user, 'company_id' => $id, 'qty' => 10, 'cost_total' => 95000]);
+        DB::table('forum_threads')->insert(['user_id' => $user, 'title' => 'نظرة على السوق', 'body' => 'x', 'last_post_at' => now()]);
+
+        $this->artisan('home:sample')->assertSuccessful();
+        $this->artisan('home:sample')->assertSuccessful();   // the same minute is stored once
+        $this->assertSame(1, DB::table('index_points')->count());
+
+        \Illuminate\Support\Facades\Cache::flush();
+        $data = $this->getJson('/api/v1/home')->assertOk()->json();
+        $this->assertCount(1, $data['index_points']);
+        $this->assertSame([7900, 8800], $data['ranges']['1120']);           // the two-year-old bar is outside the 52 weeks
+        $this->assertSame('نظرة على السوق', $data['threads'][0]['title']);
+        $this->assertSame('هامور', $data['whales'][0]['alias']);
+        $this->assertArrayNotHasKey('net_worth', $data['whales'][0]);
+    }
 }

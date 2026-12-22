@@ -396,23 +396,41 @@ button.danger { color: #fff; background: var(--down); border-color: var(--down);
 td.tops { white-space: normal; font-size: 12px; } td.tops span { display: inline-block; margin: 1px 0 1px 8px; padding: 1px 7px; border-radius: 10px; background: var(--hover); }
 td.tops i { font-style: normal; color: var(--muted); }
 
-/* Home page, laid out the way the old site's front page was: the four
-   top-ten lists in the middle, market facts and site figures down the side. */
-.page.home { max-width: 1400px; }
-.homecols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
-.homemain { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.homeside { display: grid; gap: 12px; }
-.box h2 { background: var(--bar); color: #fff; border-bottom: 0; border-radius: 7px 7px 0 0; }
-.homeside .box td { white-space: normal; }
-.box small { margin-inline-start: 4px; }
+/* Home page: the market at a glance on top (index, market data, movers), then
+   news, forum and top traders, then company prices one sector at a time. */
+.page.home { max-width: 1500px; }
+.hometop { display: grid; grid-template-columns: 1.2fr 1fr 1.1fr; gap: 12px; align-items: stretch; }
+.homemid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.box h2 { background: var(--bar); color: #fff; border-bottom: 0; border-radius: 7px 7px 0 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.box h2 small { color: #d5e2ee; } .box h2 .up { color: #7df0bd; } .box h2 .down { color: #ffb0b8; }
+.box h2 .more { margin-inline-start: auto; color: #d5e2ee; border-color: #ffffff40; font-size: 12px; font-weight: 400; }
+.idxbig { font-size: 22px; }
 .box .empty { text-align: center; padding: 18px; cursor: default; }
-.facts { margin: 0; padding: 6px 12px 10px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; }
-.facts dt { color: var(--muted); } .facts dd { margin: 0; font-weight: 600; text-align: end; }
-.homenews { list-style: none; margin: 0; padding: 4px 12px 10px; display: grid; gap: 8px; }
-.homenews li { cursor: pointer; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
-.homenews li:last-child { border-bottom: 0; padding-bottom: 0; }
-@media (max-width: 1100px) { .homecols { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .homemain { grid-template-columns: 1fr; } }
+.box tbody tr { cursor: pointer; } .box tbody tr:hover { background: var(--hover); }
+.idxchart { flex: 1; display: flex; flex-direction: column; padding: 8px 10px 6px; min-height: 230px; }
+.idxchart svg { flex: 1; width: 100%; min-height: 190px; }
+.idxline { fill: none; stroke: var(--up); stroke-width: 2; vector-effect: non-scaling-stroke; } .idxline.neg { stroke: var(--down); }
+.idxarea { fill: var(--hover); } .idxprev { stroke: var(--muted); stroke-dasharray: 5 5; vector-effect: non-scaling-stroke; }
+.idxaxis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11.5px; direction: ltr; }
+.facts { margin: 0; padding: 4px 14px 8px; display: grid; grid-template-columns: 1fr auto; }
+.facts dt, .facts dd { padding: 8px 0; border-bottom: 1px solid var(--row); } .facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; text-align: end; }
+.facts dt:nth-last-of-type(1), .facts dd:nth-last-of-type(1) { border-bottom: 0; }
+.boxtabs { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.boxtabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sectortabs button i { font-style: normal; margin-inline-start: 4px; font-size: 12px; } .sectortabs button.on i { color: #fff; }
+.homelist { list-style: none; margin: 0; padding: 0; }
+.homelist li { padding: 10px 14px; border-bottom: 1px solid var(--row); display: grid; gap: 2px; cursor: pointer; }
+.homelist li:last-child { border-bottom: 0; } .homelist li:hover { background: var(--hover); }
+.homelist b { line-height: 1.7; } .kicker { color: var(--warn); font-size: 11.5px; }
+.homelist.whales li { grid-template-columns: 30px 1fr; align-items: center; gap: 10px; } .homelist.whales span { display: grid; }
+.rankdot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--chip); font-weight: 700; font-size: 12px; }
+.rankdot.first { background: var(--warn); color: #1a1300; }
+.prices td { padding-block: 8px; }
+.yr { display: grid; grid-template-columns: auto 110px auto; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); direction: ltr; justify-content: start; }
+.yr i { font-style: normal; } .yrbar { position: relative; height: 6px; border-radius: 3px; background: var(--chip); }
+.yrbar em { position: absolute; top: -3px; width: 4px; height: 12px; margin-inline-start: -2px; border-radius: 2px; background: var(--warn); }
+@media (max-width: 1100px) { .hometop, .homemid { grid-template-columns: 1fr; } }
 
 .themebtn { padding: 2px 10px; font-size: 12px; color: var(--muted); }
 .themebtn:hover { color: var(--text); }

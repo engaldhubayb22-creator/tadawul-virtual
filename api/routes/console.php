@@ -28,3 +28,6 @@ Artisan::command('inspire', function () {
 // General assemblies: count the votes at the meeting, record the entitled
 // holders, add bonus shares and pay dividends on their day.
 \Illuminate\Support\Facades\Schedule::command('assemblies:run')->everyMinute()->withoutOverlapping();
+
+// Home page: the index sampled every minute, 52-week ranges every half hour.
+\Illuminate\Support\Facades\Schedule::command('home:sample')->everyMinute()->withoutOverlapping();

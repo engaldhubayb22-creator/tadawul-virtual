@@ -724,3 +724,18 @@ CREATE TABLE IF NOT EXISTS assembly_entitlements (
     paid_at       TIMESTAMPTZ,
     PRIMARY KEY (assembly_id, user_id)
 );
+
+-- ---------------------------------------------------------------------------
+-- Home page
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS index_points (
+    at    TIMESTAMPTZ PRIMARY KEY,
+    value BIGINT NOT NULL            -- index x 100
+);
+CREATE TABLE IF NOT EXISTS company_ranges (
+    company_id BIGINT PRIMARY KEY REFERENCES companies (id),
+    low        BIGINT NOT NULL,
+    high       BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

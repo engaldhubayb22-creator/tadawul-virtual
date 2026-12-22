@@ -9,7 +9,7 @@ import AuthModal from './AuthModal.vue'
 import ChartPanel from './ChartPanel.vue'
 import { nearestTicks, tickFor } from './ticks'
 import {
-  cancelOrder, changeOrder, connect, loadAccount, loadHolders, loadMyTrades, loadMarketTrades, loadBank, loadPledges, loadIpos, loadMarket, loadNews, loadWhales, logout, money, pct, placeOrder, qty,
+  cancelOrder, changeOrder, connect, loadAccount, loadHolders, loadMyTrades, loadMarketTrades, loadBank, loadPledges, loadIpos, loadMarket, loadHome, loadNews, loadWhales, logout, money, pct, placeOrder, qty,
   loadChat, restoreSession, select, sendChat, setChatRoom,
   state, subscribeIpo, toast, api, isoTime, DEMO, toggleTheme,
 } from './store'
@@ -97,8 +97,43 @@ const sectors = computed(() => {
     const s = (by[c.sector] ||= { name: c.sector, now: 0, prev: 0, count: 0 })
     s.now += c.free_float * c.last; s.prev += c.free_float * (c.prev_close ?? c.last); s.count++
   }
-  return Object.values(by).map((s) => ({ ...s, change: s.prev ? ((s.now - s.prev) / s.prev) * 100 : 0 })).sort((a, b) => b.change - a.change)
+  return Object.values(by).map((s) => ({ ...s, change: s.prev ? ((s.now - s.prev) / s.prev) * 100 : 0 })).sort((a, b) => b.count - a.count)
 })
+// Market movers: one box, four lists.
+const MOVERS = [['up', 'المرتفعة'], ['down', 'المنخفضة'], ['volume', 'النشطة بالكمية'], ['value', 'النشطة بالقيمة']]
+const mover = ref('up')
+// Company prices, one sector at a time.
+const sectorTab = ref('')
+const sectorRows = computed(() => {
+  const name = sectorTab.value || sectors.value[0]?.name
+  return rows.value.filter((c) => c && c.status !== 'pending' && c.last != null && (name === '*' || c.sector === name))
+})
+// Where the price stands between the lowest and highest of the last 52 weeks (0 to 100).
+function yearSpot(c) {
+  const r = state.home.ranges[c.symbol]
+  if (!r) return null
+  const low = Math.min(r[0], c.last), high = Math.max(r[1], c.last)
+  return { low, high, at: high > low ? ((c.last - low) / (high - low)) * 100 : 50 }
+}
+// The index through the day as an SVG line, 600 x 200, with yesterday's close as a dashed line.
+const indexChart = computed(() => {
+  const pts = state.home.index_points.map(([at, v]) => [Date.parse(isoTime(at)), v / 100])
+  if (index.value) pts.push([now.value, index.value.value])
+  if (pts.length < 2) return null
+  const prev = index.value ? index.value.value / (1 + index.value.change / 100) : pts[0][1]
+  const lo = Math.min(prev, ...pts.map((p) => p[1])), hi = Math.max(prev, ...pts.map((p) => p[1]))
+  const pad = (hi - lo) * 0.12 || 1, t0 = pts[0][0], span = Math.max(pts[pts.length - 1][0] - t0, 3600000)
+  const x = (t) => ((t - t0) / span) * 600, y = (v) => 190 - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * 180
+  const line = pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')
+  const clock = (t) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: state.market.timezone }).format(t)
+  return { line, area: `0,200 ${line} ${x(pts[pts.length - 1][0]).toFixed(1)},200`, prevY: y(prev), hi, lo, from: clock(t0), to: clock(t0 + span) }
+})
+const ago = (s) => {
+  const m = Math.max(0, Math.round((now.value - Date.parse(isoTime(s))) / 60000))
+  return m < 1 ? 'الآن' : m < 60 ? `قبل ${m} د` : m < 1440 ? `قبل ${Math.round(m / 60)} س` : `قبل ${Math.round(m / 1440)} يوم`
+}
+loadHome().catch(() => {})
+setInterval(() => { if (page.value === 'home' && !document.hidden) loadHome().catch(() => {}) }, 60000)
 setInterval(() => { if (page.value === 'home' && !document.hidden) loadMarket().catch(() => {}) }, 30000)
 // Elsewhere a slow re-read is enough: it picks up what no trade announces, such as
 // a reference price changed by a bonus issue or a company halted or listed.
@@ -308,70 +343,121 @@ onMounted(async () => {
   <CompanyPage v-else-if="page === 'companies'" @trade="show" />
   <ForumPage v-else-if="page === 'forum'" />
   <main v-else-if="page === 'home'" class="page home">
-    <div class="homecols">
-      <div class="homemain">
-        <section v-for="[key, title, col] in [['up', 'الأكثر ارتفاعاً', 'pct'], ['down', 'الأكثر انخفاضاً', 'pct'], ['value', 'الأكثر نشاطاً بالقيمة', 'value'], ['volume', 'الأكثر نشاطاً بالكمية', 'volume']]"
-          :key="key" class="panel box">
-          <h2>{{ title }}</h2>
-          <table>
-            <thead><tr><th>#</th><th>الشركة</th><th>آخر سعر</th><th v-if="col === 'pct'">التغير</th><th>{{ col === 'pct' ? 'التغير %' : col === 'value' ? 'قيمة التداول' : 'الكمية المتداولة' }}</th></tr></thead>
-            <tbody>
-              <tr v-for="(c, i) in home[key]" :key="c.symbol" @click="show(c.symbol)">
-                <td class="muted">{{ i + 1 }}</td>
-                <td><b>{{ c.name }}</b> <small class="muted num">{{ c.symbol }}</small></td>
-                <td class="num">{{ money(c.last) }}</td>
-                <td v-if="col === 'pct'" class="num" :class="c.change > 0 ? 'up' : 'down'">{{ (c.change > 0 ? '+' : '') + money(c.change) }}</td>
-                <td v-if="col === 'pct'" class="num" :class="c.change_bps > 0 ? 'up' : 'down'">{{ pct(c.change_bps) }}</td>
-                <td v-else-if="col === 'value'" class="num">{{ big(c.value) }}</td>
-                <td v-else class="num">{{ qty(c.volume) }}</td>
-              </tr>
-              <tr v-if="!home[key].length"><td colspan="5" class="muted empty">{{ col === 'pct' ? 'لا توجد شركات في هذه القائمة الآن' : 'لا توجد صفقات اليوم بعد' }}</td></tr>
-            </tbody>
-          </table>
-        </section>
-      </div>
-      <aside class="homeside">
-        <section class="panel box">
-          <h2>معلومات السوق</h2>
-          <dl class="facts">
-            <dt>حالة السوق</dt><dd :class="marketOpen ? 'up' : 'down'">{{ marketOpen ? 'مفتوح' : 'مغلق' }}</dd>
-            <template v-if="index">
-              <dt>المؤشر العام</dt><dd class="num">{{ index.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</dd>
-              <dt>التغير</dt><dd class="num" :class="index.change > 0 ? 'up' : index.change < 0 ? 'down' : ''">{{ (index.change > 0 ? '+' : '') + index.change.toFixed(2) }}%</dd>
-            </template>
-            <dt>قيمة التداول</dt><dd class="num">{{ big(home.totals.value) }}</dd>
-            <dt>الكمية المتداولة</dt><dd class="num">{{ qty(home.totals.volume) }}</dd>
-            <dt>عدد الصفقات</dt><dd class="num">{{ qty(home.totals.trades) }}</dd>
-            <dt>شركات مرتفعة</dt><dd class="num up">{{ home.rising }}</dd>
-            <dt>شركات منخفضة</dt><dd class="num down">{{ home.falling }}</dd>
-          </dl>
-        </section>
-        <section v-if="sectors.length" class="panel box">
-          <h2>القطاعات</h2>
-          <table>
-            <tbody>
-              <tr v-for="s in sectors" :key="s.name">
-                <td>{{ s.name }} <small class="muted num">{{ s.count }}</small></td>
-                <td class="num" :class="s.change > 0 ? 'up' : s.change < 0 ? 'down' : ''">{{ (s.change > 0 ? '+' : '') + s.change.toFixed(2) }}%</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-        <section class="panel box">
-          <h2>إحصائيات الموقع</h2>
-          <dl class="facts">
-            <dt>عدد الشركات</dt><dd class="num">{{ rows.length }}</dd>
-            <dt>المتداولون المسجلون</dt><dd class="num">{{ qty(state.members) }}</dd>
-          </dl>
-        </section>
-        <section v-if="latestNews.length" class="panel box">
-          <h2>آخر الأخبار</h2>
-          <ul class="homenews">
-            <li v-for="n in latestNews" :key="n.id" @click="n.symbol && show(n.symbol)"><span v-if="n.name" class="muted">{{ n.name }}:</span> {{ n.title }}</li>
-          </ul>
-        </section>
-      </aside>
+    <div class="hometop">
+      <section class="panel box">
+        <h2>المؤشر العام
+          <template v-if="index">
+            <b class="num idxbig">{{ index.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</b>
+            <span class="num" :class="index.change > 0 ? 'up' : index.change < 0 ? 'down' : ''">{{ (index.change > 0 ? '▲ +' : index.change < 0 ? '▼ ' : '') + index.change.toFixed(2) }}%</span>
+          </template>
+        </h2>
+        <div class="idxchart">
+          <svg v-if="indexChart" viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="حركة المؤشر العام اليوم">
+            <polygon :points="indexChart.area" class="idxarea" />
+            <line x1="0" x2="600" :y1="indexChart.prevY" :y2="indexChart.prevY" class="idxprev" />
+            <polyline :points="indexChart.line" class="idxline" :class="index && index.change < 0 ? 'neg' : ''" />
+          </svg>
+          <p v-else class="empty">يبدأ رسم المؤشر مع أول دقائق الجلسة</p>
+          <div v-if="indexChart" class="idxaxis num"><span>{{ indexChart.from }}</span><span>أعلى {{ indexChart.hi.toFixed(2) }} · أدنى {{ indexChart.lo.toFixed(2) }}</span><span>{{ indexChart.to }}</span></div>
+        </div>
+      </section>
+      <section class="panel box">
+        <h2>بيانات السوق</h2>
+        <dl class="facts">
+          <dt>حالة السوق</dt><dd :class="marketOpen ? 'up' : 'down'">{{ marketOpen ? 'مفتوح' : 'مغلق' }} <small class="muted num">{{ state.market.open }}–{{ state.market.close }}</small></dd>
+          <dt>قيمة التداول</dt><dd class="num">{{ big(home.totals.value) }}</dd>
+          <dt>حجم التداول</dt><dd class="num">{{ qty(home.totals.volume) }}</dd>
+          <dt>عدد الصفقات</dt><dd class="num">{{ qty(home.totals.trades) }}</dd>
+          <dt>شركات مرتفعة</dt><dd class="num up">{{ home.rising }}</dd>
+          <dt>شركات منخفضة</dt><dd class="num down">{{ home.falling }}</dd>
+          <dt>عدد الشركات</dt><dd class="num">{{ rows.length }}</dd>
+          <dt>المتداولون المسجلون</dt><dd class="num">{{ qty(state.members) }}</dd>
+        </dl>
+      </section>
+      <section class="panel box">
+        <h2>حركة السوق</h2>
+        <div class="boxtabs"><button v-for="[id, label] in MOVERS" :key="id" class="small" :class="{ on: mover === id }" @click="mover = id">{{ label }}</button></div>
+        <table>
+          <thead><tr><th>الشركة</th><th>السعر</th><th>التغير</th><th>{{ mover === 'volume' ? 'الكمية' : mover === 'value' ? 'القيمة' : '' }}</th></tr></thead>
+          <tbody>
+            <tr v-for="c in home[mover].slice(0, 7)" :key="c.symbol" @click="show(c.symbol)">
+              <td><b>{{ c.name }}</b></td>
+              <td class="num">{{ money(c.last) }}</td>
+              <td class="num" :class="c.change_bps > 0 ? 'up' : c.change_bps < 0 ? 'down' : ''">{{ pct(c.change_bps) }}</td>
+              <td class="num muted">{{ mover === 'volume' ? qty(c.volume) : mover === 'value' ? big(c.value) : '' }}</td>
+            </tr>
+            <tr v-if="!home[mover].length"><td colspan="4" class="muted empty">لا توجد شركات في هذه القائمة الآن</td></tr>
+          </tbody>
+        </table>
+      </section>
     </div>
+
+    <div class="homemid">
+      <section class="panel box">
+        <h2>آخر الأخبار</h2>
+        <ul class="homelist">
+          <li v-for="n in latestNews.slice(0, 5)" :key="n.id" @click="n.symbol && show(n.symbol)">
+            <small v-if="n.name" class="kicker">{{ n.name }}</small>
+            <b>{{ n.title }}</b>
+            <small class="muted">{{ ago(n.created_at) }}</small>
+          </li>
+          <li v-if="!latestNews.length" class="muted">لا توجد أخبار بعد</li>
+        </ul>
+      </section>
+      <section class="panel box">
+        <h2>آخر مواضيع المنتدى <button class="ghost more" @click="page = 'forum'">المنتدى</button></h2>
+        <ul class="homelist">
+          <li v-for="t in state.home.threads" :key="t.id" @click="page = 'forum'">
+            <small v-if="t.board" class="kicker">{{ t.board }}</small>
+            <b>{{ t.title }}</b>
+            <small class="muted">{{ t.alias }} · {{ t.reply_count }} رد · {{ ago(t.last_post_at) }}</small>
+          </li>
+          <li v-if="!state.home.threads.length" class="muted">لا توجد مواضيع بعد. كن أول من يكتب في المنتدى</li>
+        </ul>
+      </section>
+      <section class="panel box">
+        <h2>أعلى الهوامير <button class="ghost more" @click="page = 'whales'">القائمة كاملة</button></h2>
+        <ul class="homelist whales">
+          <li v-for="w in state.home.whales" :key="w.rank" @click="page = 'whales'">
+            <span class="rankdot num" :class="{ first: w.rank === 1 }">{{ w.rank }}</span>
+            <span><b>{{ w.alias }}</b>
+              <small class="muted"><template v-for="(h, i) in w.top.slice(0, 3)" :key="h.symbol">{{ i ? ' · ' : '' }}{{ h.name }} {{ (h.bps / 100).toFixed(0) }}%</template><template v-if="!w.top.length">بدون أسهم حالياً</template></small></span>
+          </li>
+          <li v-if="!state.home.whales.length" class="muted">لا يوجد متداولون بعد</li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="panel box">
+      <h2>أسعار الشركات <small>اختر القطاع</small></h2>
+      <div class="boxtabs sectortabs">
+        <button v-for="s in sectors" :key="s.name" class="small" :class="{ on: (sectorTab || sectors[0]?.name) === s.name }" @click="sectorTab = s.name">
+          {{ s.name }} <i class="num" :class="s.change > 0 ? 'up' : s.change < 0 ? 'down' : ''">{{ (s.change > 0 ? '+' : '') + s.change.toFixed(2) }}%</i>
+        </button>
+        <button class="small" :class="{ on: sectorTab === '*' }" @click="sectorTab = '*'">كل القطاعات</button>
+      </div>
+      <div class="scroll"><table class="prices">
+        <thead><tr><th>الرمز</th><th>الشركة</th><th>نطاق آخر 52 أسبوع</th><th>السعر</th><th>التغير</th><th>التغير %</th><th>الإغلاق السابق</th><th>حجم التداول</th><th>قيمة التداول</th><th>الصفقات</th></tr></thead>
+        <tbody>
+          <tr v-for="c in sectorRows" :key="c.symbol" @click="show(c.symbol)">
+            <td class="num muted">{{ c.symbol }}</td>
+            <td><b>{{ c.name }}</b></td>
+            <td>
+              <span v-if="yearSpot(c)" class="yr"><i class="num">{{ money(yearSpot(c).low) }}</i><span class="yrbar"><em :style="{ left: yearSpot(c).at + '%' }"></em></span><i class="num">{{ money(yearSpot(c).high) }}</i></span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num"><b>{{ money(c.last) }}</b></td>
+            <td class="num" :class="c.change > 0 ? 'up' : c.change < 0 ? 'down' : ''">{{ c.change == null ? '—' : (c.change > 0 ? '+' : '') + money(c.change) }}</td>
+            <td class="num" :class="c.change_bps > 0 ? 'up' : c.change_bps < 0 ? 'down' : ''">{{ pct(c.change_bps) }}</td>
+            <td class="num">{{ money(c.prev_close) }}</td>
+            <td class="num">{{ qty(c.volume) }}</td>
+            <td class="num">{{ big(c.value) }}</td>
+            <td class="num">{{ qty(c.trades) }}</td>
+          </tr>
+          <tr v-if="!sectorRows.length"><td colspan="10" class="muted empty">لا توجد شركات</td></tr>
+        </tbody>
+      </table></div>
+    </section>
   </main>
   <main v-else-if="page === 'market'" class="grid">
     <!-- watchlist -->

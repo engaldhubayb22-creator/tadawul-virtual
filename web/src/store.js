@@ -22,6 +22,7 @@ export const state = reactive({
   companies: {}, // by symbol
   symbols: [],
   members: 0,
+  home: { index_points: [], ranges: {}, threads: [], whales: [] },
   theme: saved.get('theme') === 'light' ? 'light' : 'dark',
   selected: '',
   book: { bids: [], asks: [], last: 0 },
@@ -123,6 +124,11 @@ export async function loadMarket() {
   }
   state.symbols = data.companies.map((c) => c.symbol)
   if (!state.selected && state.symbols.length) select(state.symbols[0])
+}
+
+export async function loadHome() {
+  if (DEMO) return
+  state.home = await api('GET', '/home')
 }
 
 export async function loadAccount() {

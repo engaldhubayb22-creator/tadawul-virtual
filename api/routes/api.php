@@ -25,6 +25,7 @@ Route::prefix('v1')->group(function () {
     Route::get('market/{symbol}/profile', [MarketController::class, 'profile']);
     Route::get('market/{symbol}/history', [MarketController::class, 'history']);
     Route::get('news', [MarketController::class, 'news']);
+    Route::get('home', [\App\Http\Controllers\Api\HomeController::class, 'index']);
     Route::get('leaderboard', [MarketController::class, 'leaderboard']);
     Route::get('ipos', [IpoController::class, 'index']);
     Route::get('assemblies', [\App\Http\Controllers\Api\AssemblyController::class, 'index']);
