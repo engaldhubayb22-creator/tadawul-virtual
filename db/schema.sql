@@ -240,6 +240,8 @@ CREATE TABLE daily_stats (
     high_limit  BIGINT NOT NULL,
     close       BIGINT,                                  -- set at market close
     volume      BIGINT NOT NULL DEFAULT 0,
+    value       BIGINT NOT NULL DEFAULT 0,               -- traded value of the day, halalas
+    trades      BIGINT NOT NULL DEFAULT 0,               -- number of trades of the day
     PRIMARY KEY (company_id, trade_date),
     CHECK (low_limit <= prev_close AND prev_close <= high_limit)
 );

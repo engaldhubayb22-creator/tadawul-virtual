@@ -21,6 +21,7 @@ export const state = reactive({
   indexBase: 1000000, // what the general index reads at the listing prices, x 100
   companies: {}, // by symbol
   symbols: [],
+  members: 0,
   selected: '',
   book: { bids: [], asks: [], last: 0 },
   trades: [],
@@ -114,6 +115,7 @@ export async function loadMarket() {
   const data = await api('GET', '/market')
   state.market = data.market
   state.indexBase = data.index_base || 1000000
+  state.members = data.members || 0
   for (const c of data.companies) {
     const old = state.companies[c.symbol]
     state.companies[c.symbol] = { ...c, dir: old?.dir || '', flash: old?.flash || 0 }
@@ -394,6 +396,9 @@ function onTicker(ticks) {
     }
     c.last = t.last
     c.volume += t.qty
+    // Close enough between two snapshots: a tick can carry several trades.
+    c.value = (c.value || 0) + t.qty * t.last
+    c.trades = (c.trades || 0) + 1
     if (c.prev_close) {
       c.change = c.last - c.prev_close
       c.change_bps = Math.trunc((c.change * 10000) / c.prev_close)

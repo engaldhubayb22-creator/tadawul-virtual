@@ -21,7 +21,7 @@ class MarketController extends Controller
         $rows = DB::select(<<<'SQL'
             SELECT c.symbol, c.name, s.name AS sector, c.status, c.tick_size, c.ref_price,
                    c.shares_outstanding, c.founder_shares, c.par_value, c.equity, c.net_income,
-                   d.prev_close, d.low_limit, d.high_limit, d.volume,
+                   d.prev_close, d.low_limit, d.high_limit, d.volume, d.value, d.trades,
                    COALESCE(t.price, d.close, d.prev_close) AS last
             FROM companies c
             LEFT JOIN sectors s ON s.id = c.sector_id
@@ -52,6 +52,8 @@ class MarketController extends Controller
                 'low_limit' => $r->low_limit === null ? null : (int) $r->low_limit,
                 'high_limit' => $r->high_limit === null ? null : (int) $r->high_limit,
                 'volume' => (int) ($r->volume ?? 0),
+                'value' => (int) ($r->value ?? 0),
+                'trades' => (int) ($r->trades ?? 0),
             ] + self::fundamentals($r, $last);
         }, $rows);
 
@@ -67,6 +69,9 @@ class MarketController extends Controller
                 'close' => Ledger::setting('market_close'),
                 'timezone' => Ledger::setting('market_timezone'),
             ],
+            // Registered traders, for the site figures on the home page.
+            'members' => Cache::remember('site:members', 300, fn () => DB::table('users')
+                ->where('role', 'trader')->where('status', 'active')->count()),
             'companies' => $companies,
         ]);
     }

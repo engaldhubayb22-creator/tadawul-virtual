@@ -839,7 +839,7 @@ func (e *Engine) settle(ctx context.Context, tx *sql.Tx, c *company, cmd Command
 				              close = EXCLUDED.close,
 				              volume = candles.volume + EXCLUDED.volume),
 			ds AS (
-				UPDATE daily_stats SET volume = volume + $7::bigint
+				UPDATE daily_stats SET volume = volume + $7::bigint, value = value + $12::bigint, trades = trades + 1
 				WHERE company_id = $1::bigint AND trade_date = $15::date),
 			o AS (SELECT reserved_amount FROM orders WHERE id = $14::bigint FOR UPDATE),
 			ro AS (

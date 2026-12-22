@@ -87,6 +87,7 @@ class RealHistory
                 ]);
                 $added++;
             }
+            Sectors::fill();
             foreach (self::BOT_SHARES as $alias => $shares) {
                 DB::insert('
                     INSERT INTO positions (user_id, company_id, qty, cost_total)

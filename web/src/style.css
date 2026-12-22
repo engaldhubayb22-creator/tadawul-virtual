@@ -375,3 +375,21 @@ button.danger { color: #fff; background: var(--down); border-color: var(--down);
 .gainers > div { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; } .gainers h3 { margin: 0; padding: 10px 12px; font-size: 14px; }
 td.tops { white-space: normal; font-size: 12px; } td.tops span { display: inline-block; margin: 1px 0 1px 8px; padding: 1px 7px; border-radius: 10px; background: #1a2431; }
 td.tops i { font-style: normal; color: var(--muted); }
+
+/* Home page, laid out the way the old site's front page was: the four
+   top-ten lists in the middle, market facts and site figures down the side. */
+.page.home { max-width: 1400px; }
+.homecols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+.homemain { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.homeside { display: grid; gap: 12px; }
+.box h2 { background: linear-gradient(180deg, #17506b, #103b50); color: #fff; border-bottom: 0; border-radius: 7px 7px 0 0; }
+.homeside .box td { white-space: normal; }
+.box small { margin-inline-start: 4px; }
+.box .empty { text-align: center; padding: 18px; cursor: default; }
+.facts { margin: 0; padding: 6px 12px 10px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; }
+.facts dt { color: var(--muted); } .facts dd { margin: 0; font-weight: 600; text-align: end; }
+.homenews { list-style: none; margin: 0; padding: 4px 12px 10px; display: grid; gap: 8px; }
+.homenews li { cursor: pointer; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.homenews li:last-child { border-bottom: 0; padding-bottom: 0; }
+@media (max-width: 1100px) { .homecols { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .homemain { grid-template-columns: 1fr; } }
