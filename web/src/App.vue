@@ -105,7 +105,7 @@ const mover = ref('up')
 // Company prices, one sector at a time.
 const sectorTab = ref('')
 const sectorRows = computed(() => {
-  const name = sectorTab.value || sectors.value[0]?.name
+  const name = sectorTab.value || sectors.value[0]?.name || '*'
   return rows.value.filter((c) => c && c.status !== 'pending' && c.last != null && (name === '*' || c.sector === name))
 })
 // Where the price stands between the lowest and highest of the last 52 weeks (0 to 100).
@@ -129,6 +129,7 @@ const indexChart = computed(() => {
   return { line, area: `0,200 ${line} ${x(pts[pts.length - 1][0]).toFixed(1)},200`, prevY: y(prev), hi, lo, from: clock(t0), to: clock(t0 + span) }
 })
 const ago = (s) => {
+  if (!s || Number.isNaN(Date.parse(isoTime(s)))) return ''
   const m = Math.max(0, Math.round((now.value - Date.parse(isoTime(s))) / 60000))
   return m < 1 ? 'الآن' : m < 60 ? `قبل ${m} د` : m < 1440 ? `قبل ${Math.round(m / 60)} س` : `قبل ${Math.round(m / 1440)} يوم`
 }
@@ -434,7 +435,7 @@ onMounted(async () => {
         <button v-for="s in sectors" :key="s.name" class="small" :class="{ on: (sectorTab || sectors[0]?.name) === s.name }" @click="sectorTab = s.name">
           {{ s.name }} <i class="num" :class="s.change > 0 ? 'up' : s.change < 0 ? 'down' : ''">{{ (s.change > 0 ? '+' : '') + s.change.toFixed(2) }}%</i>
         </button>
-        <button class="small" :class="{ on: sectorTab === '*' }" @click="sectorTab = '*'">كل القطاعات</button>
+        <button class="small" :class="{ on: sectorTab === '*' || !sectors.length }" @click="sectorTab = '*'">كل القطاعات</button>
       </div>
       <div class="scroll"><table class="prices">
         <thead><tr><th>الرمز</th><th>الشركة</th><th>نطاق آخر 52 أسبوع</th><th>السعر</th><th>التغير</th><th>التغير %</th><th>الإغلاق السابق</th><th>حجم التداول</th><th>قيمة التداول</th><th>الصفقات</th></tr></thead>

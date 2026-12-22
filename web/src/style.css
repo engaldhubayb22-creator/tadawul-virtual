@@ -25,7 +25,7 @@
 :root[data-theme="light"] .go.buy { color: #fff; }
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--text); font: 14px/1.5 "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif; }
+body { background: var(--bg); color: var(--text); font: 14.5px/1.6 "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif; -webkit-font-smoothing: antialiased; }
 #app { display: flex; flex-direction: column; }
 .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
 .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); }
@@ -454,3 +454,5 @@ td.tops i { font-style: normal; color: var(--muted); }
 .asm-vote button.yes.on { background: var(--up); } .asm-vote button.no.on { background: var(--down); }
 .asm-due { margin: 0; padding: 8px 10px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 6px; }
 .pill.warn { color: var(--warn); }
+
+.homelist.whales li.muted { display: block; cursor: default; }
