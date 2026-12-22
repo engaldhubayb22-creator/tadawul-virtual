@@ -3,7 +3,7 @@
 // its share counts, price history, information and announcements.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { CandlestickSeries, HistogramSeries, createChart } from 'lightweight-charts'
-import { api, isoTime, money, state, toast } from './store'
+import { api, isoTime, money, state, themeColors, toast } from './store'
 
 const emit = defineEmits(['trade'])
 const symbol = ref('') // empty: the list
@@ -49,17 +49,18 @@ const RIYADH = 3 * 3600
 function draw() {
   if (!history.value || !el.value) return
   if (!chart) {
+    const c = themeColors()
     chart = createChart(el.value, {
       autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: '#7d8a99', fontFamily: 'inherit', attributionLogo: false },
-      grid: { vertLines: { color: '#1a222d' }, horzLines: { color: '#1a222d' } },
-      rightPriceScale: { borderColor: '#1e2733' },
-      timeScale: { borderColor: '#1e2733', secondsVisible: false },
+      layout: { background: { color: 'transparent' }, textColor: c.text, fontFamily: 'inherit', attributionLogo: false },
+      grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+      rightPriceScale: { borderColor: c.axis },
+      timeScale: { borderColor: c.axis, secondsVisible: false },
       crosshair: { mode: 0 },
       localization: { locale: 'en-US' },
     })
     candles = chart.addSeries(CandlestickSeries, {
-      upColor: '#16c784', downColor: '#ea3943', wickUpColor: '#16c784', wickDownColor: '#ea3943', borderVisible: false,
+      upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down, borderVisible: false,
     })
     volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol' })
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
@@ -70,7 +71,7 @@ function draw() {
     open: c.open / 100, high: c.high / 100, low: c.low / 100, close: c.close / 100, vol: c.volume,
   }))
   candles.setData(rows)
-  volume.setData(rows.map((c) => ({ time: c.time, value: c.vol, color: c.close >= c.open ? '#16c78455' : '#ea394355' })))
+  volume.setData(rows.map((c) => ({ time: c.time, value: c.vol, color: (c.close >= c.open ? themeColors().up : themeColors().down) + '55' })))
   chart.timeScale().fitContent()
 }
 function dropChart() { chart?.remove(); chart = candles = volume = null }
@@ -96,6 +97,8 @@ async function open(s) {
 }
 function back() { dropChart(); symbol.value = '' }
 watch(range, loadHistory)
+// A change of look rebuilds the chart in the new colours.
+watch(() => state.theme, () => nextTick(() => { dropChart(); draw() }))
 onBeforeUnmount(dropChart)
 
 const span = computed(() => {

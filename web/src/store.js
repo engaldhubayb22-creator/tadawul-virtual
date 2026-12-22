@@ -22,6 +22,7 @@ export const state = reactive({
   companies: {}, // by symbol
   symbols: [],
   members: 0,
+  theme: saved.get('theme') === 'light' ? 'light' : 'dark',
   selected: '',
   book: { bids: [], asks: [], last: 0 },
   trades: [],
@@ -444,3 +445,20 @@ function onOrder(o) {
   clearTimeout(refreshTimer) // many fills can arrive together: refresh once
   refreshTimer = setTimeout(() => loadAccount().catch(() => {}), 150)
 }
+
+// ---- look: dark (default) or light. Kept in this browser.
+export function applyTheme() {
+  document.documentElement.dataset.theme = state.theme
+}
+export function toggleTheme() {
+  state.theme = state.theme === 'light' ? 'dark' : 'light'
+  saved.set('theme', state.theme)
+  applyTheme()
+}
+// Chart libraries take colours as values, not CSS variables: read them here.
+export function themeColors() {
+  const css = getComputedStyle(document.documentElement)
+  const v = (name) => css.getPropertyValue(name).trim()
+  return { up: v('--up'), down: v('--down'), text: v('--muted'), grid: v('--grid'), axis: v('--axis'), tag: v('--line2') }
+}
+applyTheme()

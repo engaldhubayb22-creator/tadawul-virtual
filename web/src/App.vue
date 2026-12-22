@@ -10,7 +10,7 @@ import { nearestTicks, tickFor } from './ticks'
 import {
   cancelOrder, connect, loadAccount, loadHolders, loadMyTrades, loadMarketTrades, loadBank, loadPledges, loadIpos, loadMarket, loadNews, loadWhales, logout, money, pct, placeOrder, qty,
   loadChat, restoreSession, select, sendChat, setChatRoom,
-  state, subscribeIpo, toast, api, isoTime, DEMO,
+  state, subscribeIpo, toast, api, isoTime, DEMO, toggleTheme,
 } from './store'
 
 const rows = computed(() => state.symbols.map((s) => state.companies[s]))
@@ -250,6 +250,7 @@ onMounted(async () => {
       <span class="pill" :class="marketOpen ? 'good' : 'bad'">
         {{ marketOpen ? 'السوق مفتوح' : 'السوق مغلق' }} · {{ state.market.open }}–{{ state.market.close }}
       </span>
+      <button class="ghost themebtn" :title="state.theme === 'light' ? 'التبديل إلى المظهر الداكن' : 'التبديل إلى المظهر الفاتح'" @click="toggleTheme()">{{ state.theme === 'light' ? 'داكن' : 'فاتح' }}</button>
       <span class="pill" :class="state.connected ? 'good' : 'bad'">{{ state.connected ? 'بث مباشر' : 'يعيد الاتصال…' }}</span>
       <template v-if="state.user">
         <span class="cash">النقد <b class="num">{{ money(state.balances.cash) }}</b></span>

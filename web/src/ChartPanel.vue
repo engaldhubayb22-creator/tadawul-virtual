@@ -4,7 +4,7 @@
 // draws is kept in the browser, per share.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { dispose, init } from 'klinecharts'
-import { api, isoTime, onTrade, state } from './store'
+import { api, isoTime, onTrade, state, themeColors } from './store'
 
 const emit = defineEmits(['pick'])
 const el = ref(null)
@@ -159,25 +159,25 @@ function pickPrice(e) {
   if (point?.value > 0) emit('pick', Math.round(point.value * 100))
 }
 
-const COLORS = { up: '#16c784', down: '#ea3943', flat: '#7d8a99', line: '#1a222d', text: '#7d8a99' }
-const candleColors = {
-  upColor: COLORS.up, downColor: COLORS.down, noChangeColor: COLORS.flat, upBorderColor: COLORS.up, downBorderColor: COLORS.down,
-  noChangeBorderColor: COLORS.flat, upWickColor: COLORS.up, downWickColor: COLORS.down, noChangeWickColor: COLORS.flat,
+// Colours follow the site's look (dark or light) and are re-applied when it changes.
+function chartStyles() {
+  const c = themeColors()
+  const bar = { upColor: c.up, downColor: c.down, noChangeColor: c.text, upBorderColor: c.up, downBorderColor: c.down,
+    noChangeBorderColor: c.text, upWickColor: c.up, downWickColor: c.down, noChangeWickColor: c.text }
+  return {
+    grid: { horizontal: { color: c.grid }, vertical: { color: c.grid } },
+    candle: { bar, tooltip: { title: { show: false } } },
+    indicator: { bars: [{ upColor: c.up + '88', downColor: c.down + '88', noChangeColor: c.text }] },
+    xAxis: { axisLine: { color: c.axis }, tickLine: { color: c.axis }, tickText: { color: c.text } },
+    yAxis: { axisLine: { color: c.axis }, tickLine: { color: c.axis }, tickText: { color: c.text } },
+    separator: { color: c.axis },
+    crosshair: { horizontal: { text: { backgroundColor: c.tag } }, vertical: { text: { backgroundColor: c.tag } } },
+  }
 }
+watch(() => state.theme, () => nextTick(() => chart?.setStyles(chartStyles())))
 
 onMounted(() => {
-  chart = init(el.value, {
-    locale: 'en-US', timezone: 'Asia/Riyadh',
-    styles: {
-      grid: { horizontal: { color: COLORS.line }, vertical: { color: COLORS.line } },
-      candle: { bar: candleColors, tooltip: { title: { show: false } } },
-      indicator: { bars: [{ upColor: COLORS.up + '88', downColor: COLORS.down + '88', noChangeColor: COLORS.flat }] },
-      xAxis: { axisLine: { color: '#1e2733' }, tickLine: { color: '#1e2733' }, tickText: { color: COLORS.text } },
-      yAxis: { axisLine: { color: '#1e2733' }, tickLine: { color: '#1e2733' }, tickText: { color: COLORS.text } },
-      separator: { color: '#1e2733' },
-      crosshair: { horizontal: { text: { backgroundColor: '#2b3a4d' } }, vertical: { text: { backgroundColor: '#2b3a4d' } } },
-    },
-  })
+  chart = init(el.value, { locale: 'en-US', timezone: 'Asia/Riyadh', styles: chartStyles() })
   chart.setDataLoader({
     getBars,
     subscribeBar: ({ callback }) => { live = callback },
