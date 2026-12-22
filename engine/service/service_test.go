@@ -482,6 +482,81 @@ func TestNewDayExpiresOrdersAndMovesLimits(t *testing.T) {
 	f.checkLedger()
 }
 
+func TestLongerOrdersLiveUntilTheirLastDay(t *testing.T) {
+	f := setup(t)
+	clock := time.Now()
+	f.e.Now = func() time.Time { return clock }
+	day := func(n int) string { return clock.In(f.e.tz).AddDate(0, 0, n).Format("2006-01-02") }
+	// Two resting bids for several days: one valid through tomorrow, one with no end.
+	f.exec(`INSERT INTO order_validity (user_id, idempotency_key, expires_on) VALUES ($1, 'two-days', $2)`, f.buyer, day(1))
+	f.send(Command{UserID: f.buyer, Side: "buy", Kind: "limit", Price: 2500, Qty: 10, TIF: "gtc", Key: "two-days"})
+	f.send(Command{UserID: f.buyer, Side: "buy", Kind: "limit", Price: 2500, Qty: 10, TIF: "gtc", Key: "open-ended"})
+	f.send(Command{UserID: f.buyer, Side: "buy", Kind: "limit", Price: 2500, Qty: 10, Key: "today-only"})
+	status := func(key string) string {
+		var st string
+		if err := f.db.QueryRow(`SELECT status FROM orders WHERE idempotency_key = $1`, key).Scan(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	clock = clock.Add(24 * time.Hour)
+	if err := f.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if status("today-only") != "expired" || status("two-days") != "open" || status("open-ended") != "open" {
+		t.Fatalf("next day: day=%s two=%s open=%s", status("today-only"), status("two-days"), status("open-ended"))
+	}
+	// The order is still in the book the engine rebuilt for the new day: a sale meets it.
+	ev := f.send(Command{UserID: f.seller, Side: "sell", Kind: "limit", Price: 2500, Qty: 4})
+	if got := orderEvent(t, ev, f.seller); got.Status != "filled" {
+		t.Fatalf("sale against a resting longer order: %+v", got)
+	}
+
+	clock = clock.Add(24 * time.Hour)
+	if err := f.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if status("two-days") != "expired" || status("open-ended") != "open" {
+		t.Fatalf("after its last day: two=%s open=%s", status("two-days"), status("open-ended"))
+	}
+	// Only the open-ended order (10 at 25.00) and the unfilled part are accounted for.
+	if r := f.balance(f.buyer, "reserved"); r != 25000 {
+		t.Errorf("buyer reserved = %d", r)
+	}
+	f.checkLedger()
+}
+
+func TestResumingAfterAHaltTakesTheBookFromTheDatabase(t *testing.T) {
+	f := setup(t)
+	clock := time.Now()
+	f.e.Now = func() time.Time { return clock }
+	f.send(Command{UserID: f.seller, Side: "sell", Kind: "limit", Price: 2700, Qty: 50})
+	f.send(Command{UserID: f.buyer, Side: "buy", Kind: "limit", Price: 2700, Qty: 20}) // last = 2700
+
+	f.exec(`UPDATE companies SET status = 'halted' WHERE symbol = '2222'`)
+	clock = clock.Add(refreshEvery + time.Second)
+	if err := f.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// One bonus share for each share held, applied while halted: orders are
+	// cancelled through the engine, then the price halves in the database.
+	rest := f.int(`SELECT id FROM orders WHERE status IN ('open', 'partial')`)
+	f.send(Command{Type: "cancel", UserID: f.seller, OrderID: rest})
+	f.exec(`UPDATE daily_stats SET prev_close = 1350, low_limit = 1215, high_limit = 1485`)
+	f.exec(`UPDATE companies SET price_reset_id = (SELECT max(id) FROM trades), status = 'trading' WHERE symbol = '2222'`)
+	clock = clock.Add(refreshEvery + time.Second)
+
+	// The old price is outside the new limits; the halved one trades.
+	if got := orderEvent(t, f.send(Command{UserID: f.buyer, Side: "buy", Kind: "limit", Price: 2700, Qty: 1}), f.buyer); got.Status != "rejected" {
+		t.Fatalf("old price after the adjustment: %+v", got)
+	}
+	if got := orderEvent(t, f.send(Command{UserID: f.buyer, Side: "buy", Kind: "limit", Price: 1350, Qty: 1}), f.buyer); got.Status != "open" {
+		t.Fatalf("new price after the adjustment: %+v", got)
+	}
+	f.checkLedger()
+}
+
 func TestBatchCommitsTogether(t *testing.T) {
 	f := setup(t)
 	ev, err := f.e.ProcessBatch(context.Background(), []Command{

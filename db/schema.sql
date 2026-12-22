@@ -129,6 +129,9 @@ CREATE TABLE companies (
     tick_size          BIGINT NOT NULL DEFAULT 1 CHECK (tick_size > 0),
     -- Listing price: the reference for the first trading day's limits.
     ref_price          BIGINT NOT NULL CHECK (ref_price > 0),
+    -- Trades up to this id were made before the last bonus issue: their price
+    -- is on the old share count and is not the company's last price any more.
+    price_reset_id     BIGINT NOT NULL DEFAULT 0,
     -- Set when an IPO lists: the first three trading days get wider limits.
     listed_at          DATE,
     status             TEXT   NOT NULL DEFAULT 'trading'
@@ -178,6 +181,15 @@ CREATE INDEX orders_user_open ON orders (user_id, id)
 CREATE INDEX orders_user_all ON orders (user_id, id);
 CREATE INDEX orders_company_open ON orders (company_id, id)
     WHERE status IN ('new', 'open', 'partial');
+
+-- How long a "gtc" order lives: the engine expires it once this day has passed.
+-- Written by the API when the order is sent; keyed the way the order is.
+CREATE TABLE order_validity (
+    user_id         BIGINT NOT NULL REFERENCES users (id),
+    idempotency_key TEXT   NOT NULL,
+    expires_on      DATE   NOT NULL,
+    PRIMARY KEY (user_id, idempotency_key)
+);
 
 CREATE TABLE trades (
     id            BIGSERIAL PRIMARY KEY,
