@@ -67,7 +67,7 @@ class Brain
 
         $companies = DB::select(<<<'SQL'
             SELECT c.id, c.symbol, c.name, c.status, c.shares_outstanding - c.founder_shares AS free_float, c.maker_reserve_open,
-                   COALESCE((SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                   COALESCE((SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                             (SELECT prev_close FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
                             c.ref_price) AS last,
                    COALESCE(b.spread_bps, 10) AS spread_bps, COALESCE(b.levels, 5) AS levels,

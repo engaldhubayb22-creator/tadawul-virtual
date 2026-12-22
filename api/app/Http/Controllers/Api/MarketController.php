@@ -29,7 +29,7 @@ class MarketController extends Controller
                 SELECT * FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1
             ) d ON true
             LEFT JOIN LATERAL (
-                SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1
+                SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1
             ) t ON true
             WHERE c.status <> 'delisted'
             ORDER BY c.symbol

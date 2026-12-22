@@ -79,7 +79,8 @@ class DayRoll
             $closed = DB::update('
                 UPDATE daily_stats d
                 SET close = COALESCE(
-                    (SELECT t.price FROM trades t WHERE t.company_id = d.company_id ORDER BY t.id DESC LIMIT 1),
+                    (SELECT t.price FROM trades t WHERE t.company_id = d.company_id
+                       AND t.id > (SELECT price_reset_id FROM companies WHERE id = d.company_id) ORDER BY t.id DESC LIMIT 1),
                     d.prev_close)
                 WHERE d.close IS NULL');
 

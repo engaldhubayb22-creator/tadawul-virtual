@@ -245,7 +245,7 @@ func load(ctx context.Context, db *sql.DB, mm int64) (bool, []sym, error) {
 	d := maker.DefaultConfig()
 	rows, err := db.QueryContext(ctx, `
 		SELECT c.id, c.symbol, c.tick_size, d.low_limit, d.high_limit,
-		       COALESCE((SELECT t.price FROM trades t WHERE t.company_id = c.id ORDER BY t.id DESC LIMIT 1),
+		       COALESCE((SELECT t.price FROM trades t WHERE t.company_id = c.id AND t.id > c.price_reset_id ORDER BY t.id DESC LIMIT 1),
 		                d.prev_close),
 		       COALESCE(p.qty, 0),
 		       COALESCE(b.enabled, $2), COALESCE(b.spread_bps, $3), COALESCE(b.levels, $4),

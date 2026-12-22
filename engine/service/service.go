@@ -241,7 +241,7 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var added, listed []*company
+	var added, listed, resumed []*company
 	for rows.Next() {
 		n := &company{}
 		if err := rows.Scan(&n.id, &n.symbol, &n.tick, &n.status); err != nil {
@@ -251,6 +251,9 @@ func (e *Engine) refresh(ctx context.Context) error {
 		if c := e.byID[n.id]; c != nil {
 			if c.status == "pending" && n.status == "trading" {
 				listed = append(listed, c)
+			}
+			if c.status == "halted" && n.status == "trading" {
+				resumed = append(resumed, c)
 			}
 			c.status = n.status
 		} else {
@@ -276,6 +279,16 @@ func (e *Engine) refresh(ctx context.Context) error {
 	for _, c := range listed {
 		if err := e.openCompanyDay(ctx, c); err != nil {
 			return err
+		}
+	}
+	// Trading resumed after a halt. A corporate action (bonus shares) is
+	// applied while the company is halted and changes its limits, orders and
+	// reference price in the database: take the book from there again.
+	for _, c := range resumed {
+		if e.day != "" {
+			if err := e.reloadBook(ctx, c); err != nil {
+				return err
+			}
 		}
 	}
 	e.refreshed = e.Now()
@@ -351,18 +364,24 @@ func (e *Engine) ensureDay(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE daily_stats d
 		SET close = COALESCE(
-			(SELECT t.price FROM trades t WHERE t.company_id = d.company_id ORDER BY t.id DESC LIMIT 1),
+			(SELECT t.price FROM trades t WHERE t.company_id = d.company_id
+			   AND t.id > (SELECT price_reset_id FROM companies WHERE id = d.company_id) ORDER BY t.id DESC LIMIT 1),
 			d.prev_close)
 		WHERE d.close IS NULL AND d.trade_date < $1::date`, day); err != nil {
 		return err
 	}
 
-	// Expire day orders left over from earlier days and release what they hold.
+	// Expire day orders left over from earlier days, and longer orders whose
+	// last day has passed, and release what they hold.
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, user_id, company_id, side, qty - filled_qty
 		FROM orders
-		WHERE status IN ('open', 'partial') AND time_in_force = 'day'
-		  AND (created_at AT TIME ZONE $2)::date < $1::date`, day, e.tz.String())
+		WHERE status IN ('open', 'partial')
+		  AND ((time_in_force = 'day' AND (created_at AT TIME ZONE $2)::date < $1::date)
+		    OR (time_in_force = 'gtc' AND EXISTS (
+		          SELECT 1 FROM order_validity v
+		          WHERE v.user_id = orders.user_id AND v.idempotency_key = orders.idempotency_key
+		            AND v.expires_on < $1::date)))`, day, e.tz.String())
 	if err != nil {
 		return err
 	}
@@ -454,7 +473,9 @@ func (e *Engine) reloadBook(ctx context.Context, c *company) error {
 
 	var last int64
 	err = e.db.QueryRowContext(ctx,
-		`SELECT price FROM trades WHERE company_id = $1 ORDER BY id DESC LIMIT 1`, c.id).Scan(&last)
+		`SELECT price FROM trades WHERE company_id = $1
+		   AND id > (SELECT price_reset_id FROM companies WHERE id = $1)
+		 ORDER BY id DESC LIMIT 1`, c.id).Scan(&last)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		b.SetLastPrice(prev)
@@ -632,6 +653,9 @@ func (e *Engine) processNew(ctx context.Context, tx *sql.Tx, cmd Command, touche
 	switch tif {
 	case "", "day":
 		tif = "day"
+	case "gtc":
+		// Rests across days until it fills, is cancelled, or the last day of
+		// its validity (kept by the API in order_validity) has passed.
 	case "ioc":
 		o.TIF = book.IOC
 	case "fok":

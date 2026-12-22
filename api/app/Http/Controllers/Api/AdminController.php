@@ -58,7 +58,7 @@ class AdminController extends Controller
 
         $companies = DB::select(<<<'SQL'
             SELECT c.symbol, c.name, c.status, c.tick_size, d.low_limit, d.high_limit,
-                   COALESCE((SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                   COALESCE((SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                             d.prev_close, c.ref_price) AS last,
                    COALESCE(b.enabled, true) AS enabled, COALESCE(b.spread_bps, 10) AS spread_bps,
                    COALESCE(b.levels, 5) AS levels, COALESCE(b.qty_min, 100) AS qty_min,

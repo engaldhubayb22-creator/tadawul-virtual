@@ -126,6 +126,58 @@ class ApiTest extends TestCase
         $this->assertSame(0, DB::table('orders')->count());
     }
 
+    public function test_an_order_for_several_days_and_changing_a_waiting_order(): void
+    {
+        $res = $this->registerUser();
+        $me = $res['user']['id'];
+        $as = fn () => $this->withToken($res['token']);
+        $today = now('Asia/Riyadh')->startOfDay();
+
+        $as()->postJson('/api/v1/orders', ['symbol' => '2222', 'side' => 'buy', 'kind' => 'limit', 'price' => 2700, 'qty' => 10,
+            'key' => 'five-days', 'days' => 5])->assertStatus(202);
+        $as()->postJson('/api/v1/orders', ['symbol' => '2222', 'side' => 'buy', 'kind' => 'limit', 'price' => 2700, 'qty' => 10,
+            'key' => 'one-day', 'days' => 1])->assertStatus(202);
+        $as()->postJson('/api/v1/orders', ['symbol' => '2222', 'side' => 'buy', 'kind' => 'limit', 'price' => 2700, 'qty' => 10, 'days' => 31])
+            ->assertStatus(422);
+
+        $queued = $this->queued();
+        $this->assertSame('gtc', $queued[0]['tif']);
+        $this->assertArrayNotHasKey('tif', $queued[1]);
+        $this->assertSame($today->copy()->addDays(4)->toDateString(),
+            DB::table('order_validity')->where('user_id', $me)->where('idempotency_key', 'five-days')->value('expires_on'));
+        $this->assertSame(1, DB::table('order_validity')->count());
+
+        // The engine stored the five-day order; 4 of its 10 shares have traded.
+        $company = DB::table('companies')->where('symbol', '2222')->value('id');
+        $order = DB::table('orders')->insertGetId(['user_id' => $me, 'company_id' => $company, 'side' => 'buy', 'kind' => 'limit',
+            'price' => 2700, 'qty' => 10, 'filled_qty' => 4, 'status' => 'partial', 'time_in_force' => 'gtc', 'reserved_amount' => 16200,
+            'idempotency_key' => 'five-days']);
+        $as()->getJson('/api/v1/orders?status=open')->assertOk()
+            ->assertJsonPath('orders.0.expires_on', $today->copy()->addDays(4)->toDateString());
+
+        Redis::connection('engine')->del('orders:in');
+        $as()->putJson("/api/v1/orders/$order", ['price' => 2700, 'qty' => 6])->assertStatus(422);   // nothing changed
+        $as()->putJson("/api/v1/orders/$order", ['price' => 0, 'qty' => 6])->assertStatus(422);
+        $key = $as()->putJson("/api/v1/orders/$order", ['price' => 2650, 'qty' => 8])->assertStatus(202)->json('key');
+
+        // Cancel first, then the new order, which keeps the old one's last day.
+        $this->assertSame([
+            ['type' => 'cancel', 'user_id' => $me, 'order_id' => $order],
+            ['type' => 'new', 'user_id' => $me, 'symbol' => '2222', 'side' => 'buy', 'kind' => 'limit', 'price' => 2650, 'qty' => 8,
+                'key' => $key, 'tif' => 'gtc'],
+        ], $this->queued());
+        $this->assertSame($today->copy()->addDays(4)->toDateString(),
+            DB::table('order_validity')->where('idempotency_key', $key)->value('expires_on'));
+
+        // Someone else's order, and an order that is no longer waiting.
+        $other = $this->registerUser('trader2', '0500000002');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($other['token'])->putJson("/api/v1/orders/$order", ['price' => 2650, 'qty' => 8])->assertStatus(404);
+        DB::table('orders')->where('id', $order)->update(['status' => 'filled']);
+        $this->app['auth']->forgetGuards();
+        $as()->putJson("/api/v1/orders/$order", ['price' => 2650, 'qty' => 8])->assertStatus(409);
+    }
+
     public function test_market_order_needs_no_price_and_gets_a_key(): void
     {
         $res = $this->registerUser();

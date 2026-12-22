@@ -21,7 +21,7 @@ class Pledge
 {
     private const LAST_PRICE = <<<'SQL'
         COALESCE(
-            (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+            (SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
             (SELECT prev_close FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
             c.ref_price)
         SQL;

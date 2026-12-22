@@ -27,7 +27,7 @@ class Financing
                         WHERE user_id = ? AND kind IN ('cash', 'reserved')), 0) AS money,
               COALESCE((SELECT balance FROM ledger_accounts WHERE user_id = ? AND kind = 'cash'), 0) AS cash,
               COALESCE((SELECT sum(p.qty * COALESCE(
-                          (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                          (SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                           (SELECT prev_close FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
                           c.ref_price))
                         FROM positions p JOIN companies c ON c.id = p.company_id WHERE p.user_id = ?), 0) AS stocks

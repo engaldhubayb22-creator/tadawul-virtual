@@ -65,6 +65,7 @@ Route::prefix('v1')->group(function () {
         Route::post('financing/repay', [FinancingController::class, 'repay']);
         Route::get('orders', [OrderController::class, 'index']);
         Route::post('orders', [OrderController::class, 'store'])->middleware('throttle:orders');
+        Route::put('orders/{id}', [OrderController::class, 'update'])->middleware('throttle:orders');
         Route::delete('orders/{id}', [OrderController::class, 'destroy'])->middleware('throttle:orders');
 
         Route::prefix('admin')->middleware(AdminOnly::class)->group(function () {

@@ -28,7 +28,7 @@ class Networth
         return DB::select(<<<'SQL'
             WITH px AS (
                 SELECT c.id, COALESCE(
-                    (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                    (SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                     (SELECT COALESCE(close, prev_close) FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
                     c.ref_price) AS last
                 FROM companies c
@@ -71,7 +71,7 @@ class Networth
     {
         $rows = DB::select(<<<'SQL'
             SELECT p.user_id, c.symbol, c.name, p.qty * COALESCE(
-                    (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                    (SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                     (SELECT COALESCE(close, prev_close) FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
                     c.ref_price) AS value
             FROM positions p
@@ -118,7 +118,7 @@ class Networth
     {
         $price = (int) DB::selectOne('
             SELECT COALESCE(
-                (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                (SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                 (SELECT COALESCE(close, prev_close) FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
                 c.ref_price) AS last FROM companies c WHERE c.id = ?', [$companyId])->last;
         self::flow($userId, $qty * $price, $kind);

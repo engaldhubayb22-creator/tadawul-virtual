@@ -23,10 +23,12 @@ class OrderController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = DB::table('orders as o')->join('companies as c', 'c.id', '=', 'o.company_id')
+            ->leftJoin('order_validity as v', fn ($j) => $j->on('v.user_id', '=', 'o.user_id')->on('v.idempotency_key', '=', 'o.idempotency_key'))
             ->where('o.user_id', $request->user()->id)
             ->orderByDesc('o.id')->limit(200)
             ->select('o.id', 'c.symbol', 'o.side', 'o.kind', 'o.price', 'o.qty', 'o.filled_qty',
-                'o.status', 'o.time_in_force as tif', 'o.reserved_amount', 'o.idempotency_key as key', 'o.created_at');
+                'o.status', 'o.time_in_force as tif', 'o.reserved_amount', 'o.idempotency_key as key', 'o.created_at',
+                'v.expires_on');
 
         if ($request->query('status') === 'open') {
             $query->whereIn('o.status', ['open', 'partial']);
@@ -50,6 +52,8 @@ class OrderController extends Controller
             // day: the remainder waits in the book; ioc: fill what is there and cancel
             // the rest; fok: fill the whole quantity at once or nothing.
             'tif' => ['nullable', Rule::in(['day', 'ioc', 'fok'])],
+            // How many days the remainder waits in the book: 1 is today only.
+            'days' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_DAYS],
         ]);
 
         $key = $data['key'] ?? (string) Str::uuid();
@@ -67,7 +71,66 @@ class OrderController extends Controller
         }
         if (in_array($data['tif'] ?? 'day', ['ioc', 'fok'], true)) {
             $command['tif'] = $data['tif'];
+        } elseif (($data['days'] ?? 1) > 1) {
+            $command['tif'] = 'gtc';
+            self::keepUntil($request->user()->id, $key, self::today()->addDays((int) $data['days'] - 1)->toDateString());
         }
+        OrderQueue::send($command);
+
+        return response()->json(['status' => 'queued', 'key' => $key], 202);
+    }
+
+    /** Longest validity of an order, in days, counting today. */
+    public const MAX_DAYS = 30;
+
+    private static function today(): \Illuminate\Support\Carbon
+    {
+        return now(Ledger::setting('market_timezone') ?: 'Asia/Riyadh')->startOfDay();
+    }
+
+    private static function keepUntil(int $userId, string $key, string $day): void
+    {
+        DB::table('order_validity')->insertOrIgnore(['user_id' => $userId, 'idempotency_key' => $key, 'expires_on' => $day]);
+    }
+
+    /**
+     * Changes the price or quantity of a waiting limit order. As on the real
+     * market the changed order joins the back of the queue at its price: the
+     * engine is told to cancel the old order and place the new one, in that
+     * order, so what the old one held is free again before the new one asks.
+     */
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'price' => ['required', 'integer', 'min:1'],
+            'qty' => ['required', 'integer', 'min:1', 'max:100000000'],
+        ]);
+        $order = DB::table('orders as o')->join('companies as c', 'c.id', '=', 'o.company_id')
+            ->where('o.id', $id)->where('o.user_id', $user->id)
+            ->first(['o.id', 'o.status', 'o.kind', 'o.side', 'o.price', 'o.qty', 'o.filled_qty', 'o.time_in_force', 'o.idempotency_key', 'c.symbol']);
+        abort_if($order === null, 404, 'الأمر غير موجود');
+        if (! in_array($order->status, ['open', 'partial'], true)) {
+            return response()->json(['message' => 'الأمر ليس مفتوحًا'], 409);
+        }
+        if ($order->price === null) {
+            return response()->json(['message' => 'لا يمكن تعديل هذا الأمر'], 409);
+        }
+        if ((int) $order->price === (int) $data['price'] && (int) $order->qty - (int) $order->filled_qty === (int) $data['qty']) {
+            return response()->json(['message' => 'لم يتغير السعر ولا الكمية'], 422);
+        }
+
+        $key = (string) Str::uuid();
+        $command = ['type' => 'new', 'user_id' => $user->id, 'symbol' => $order->symbol, 'side' => $order->side,
+            'kind' => 'limit', 'price' => (int) $data['price'], 'qty' => (int) $data['qty'], 'key' => $key];
+        if ($order->time_in_force === 'gtc') {
+            $command['tif'] = 'gtc';
+            $until = DB::table('order_validity')->where('user_id', $user->id)->where('idempotency_key', $order->idempotency_key)->value('expires_on');
+            if ($until !== null) {
+                self::keepUntil($user->id, $key, $until);
+            }
+        }
+        OrderQueue::send(['type' => 'cancel', 'user_id' => $user->id, 'order_id' => $id]);
         OrderQueue::send($command);
 
         return response()->json(['status' => 'queued', 'key' => $key], 202);
@@ -189,7 +252,7 @@ class OrderController extends Controller
         $rows = DB::select(<<<'SQL'
             SELECT c.symbol, c.name, p.qty, p.reserved_qty, p.pledged_qty, p.cost_total,
                    COALESCE(
-                       (SELECT price FROM trades WHERE company_id = c.id ORDER BY id DESC LIMIT 1),
+                       (SELECT price FROM trades WHERE company_id = c.id AND id > c.price_reset_id ORDER BY id DESC LIMIT 1),
                        (SELECT prev_close FROM daily_stats WHERE company_id = c.id ORDER BY trade_date DESC LIMIT 1),
                        c.ref_price) AS last
             FROM positions p JOIN companies c ON c.id = p.company_id

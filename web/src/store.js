@@ -334,6 +334,10 @@ export async function placeOrder(order) {
   await api('POST', '/orders', { ...order, key })
 }
 
+export async function changeOrder(id, price, qty) {
+  await api('PUT', '/orders/' + id, { price, qty })
+}
+
 export async function cancelOrder(id) {
   await api('DELETE', '/orders/' + id)
 }

@@ -8,7 +8,7 @@ import AuthModal from './AuthModal.vue'
 import ChartPanel from './ChartPanel.vue'
 import { nearestTicks, tickFor } from './ticks'
 import {
-  cancelOrder, connect, loadAccount, loadHolders, loadMyTrades, loadMarketTrades, loadBank, loadPledges, loadIpos, loadMarket, loadNews, loadWhales, logout, money, pct, placeOrder, qty,
+  cancelOrder, changeOrder, connect, loadAccount, loadHolders, loadMyTrades, loadMarketTrades, loadBank, loadPledges, loadIpos, loadMarket, loadNews, loadWhales, logout, money, pct, placeOrder, qty,
   loadChat, restoreSession, select, sendChat, setChatRoom,
   state, subscribeIpo, toast, api, isoTime, DEMO, toggleTheme,
 } from './store'
@@ -113,7 +113,7 @@ const marketOpen = computed(() => {
 })
 
 // ---- order ticket
-const ticket = reactive({ side: 'buy', kind: 'limit', price: '', qty: 100, tif: 'day' })
+const ticket = reactive({ side: 'buy', kind: 'limit', price: '', qty: 100, tif: 'day', days: 1 })
 const choices = ref(null) // the two valid prices offered when the typed price is between steps
 const busy = ref(false)
 watch(() => state.selected, () => { ticket.price = current.value ? (current.value.last / 100).toFixed(2) : '' })
@@ -141,6 +141,7 @@ async function submit() {
   busy.value = true
   try {
     const order = { symbol: state.selected, side: ticket.side, kind: ticket.kind, qty: Number(ticket.qty), tif: ticket.tif }
+    if (ticket.tif === 'day' && ticket.days > 1) order.days = Number(ticket.days)
     if (ticket.kind === 'limit') {
       // A price between two steps is not guessed: the trader picks one.
       const [down, up] = nearestTicks(priceHalalas.value)
@@ -158,6 +159,20 @@ async function submit() {
 async function cancel(id) {
   try { await cancelOrder(id) } catch (e) { toast(e.message, 'bad') }
 }
+// Changing a waiting order: its row turns into two inputs until saved or left.
+const edit = reactive({ id: null, price: '', qty: '' })
+function startEdit(o) { Object.assign(edit, { id: o.id, price: (o.price / 100).toFixed(2), qty: o.qty - o.filled_qty }) }
+async function saveEdit() {
+  const price = Math.round(Number(edit.price) * 100)
+  const [down, up] = nearestTicks(price)
+  if (down !== up) { toast(`السعر بين خطوتين. أقرب سعرين مسموحين: ${money(down)} و ${money(up)}`, 'bad'); return }
+  try {
+    await changeOrder(edit.id, price, Number(edit.qty))
+    edit.id = null
+    toast('أُرسل التعديل: يُلغى الأمر القديم ويدخل الجديد في آخر الطابور عند سعره', 'good')
+  } catch (e) { toast(e.message, 'bad') }
+}
+const validUntil = (o) => (o.tif === 'gtc' ? (o.expires_on ? 'حتى ' + o.expires_on : 'حتى الإلغاء') : 'اليوم')
 
 // ---- depth bars: widths relative to the largest level on screen
 const maxDepth = computed(() => Math.max(1, ...state.book.bids.map((l) => l.qty), ...state.book.asks.map((l) => l.qty)))
@@ -441,6 +456,15 @@ onMounted(async () => {
             <option value="fok">نفّذ كامل الكمية أو ألغِ الكل</option>
           </select>
         </label>
+        <label v-if="ticket.tif === 'day'">صلاحية الأمر
+          <span class="validity">
+            <select :value="ticket.days > 1 ? 'many' : 'one'" @change="ticket.days = $event.target.value === 'many' ? 5 : 1">
+              <option value="one">يوم واحد</option>
+              <option value="many">عدة أيام</option>
+            </select>
+            <input v-if="ticket.days > 1" v-model.number="ticket.days" type="number" min="2" max="30" step="1" dir="ltr" title="عدد الأيام، من 2 إلى 30" />
+          </span>
+        </label>
         <div class="est">القيمة التقديرية <b class="num">{{ money(estimate) }}</b></div>
         <button class="go" :class="ticket.side" :disabled="busy || !state.selected">
           {{ ticket.side === 'buy' ? 'شراء' : 'بيع' }} {{ current?.name }}
@@ -496,14 +520,23 @@ onMounted(async () => {
         </tbody>
       </table>
       <table v-else-if="state.user">
-        <thead><tr><th>السهم</th><th>الاتجاه</th><th>السعر</th><th>الكمية</th><th>المنفّذ</th><th>المحجوز له</th><th></th></tr></thead>
+        <thead><tr><th>السهم</th><th>الاتجاه</th><th>السعر</th><th>الكمية</th><th>المنفّذ</th><th>الصلاحية · المحجوز</th><th></th></tr></thead>
         <tbody>
           <tr v-for="o in state.orders" :key="o.id">
             <td class="num">{{ o.symbol }}</td>
             <td :class="o.side === 'buy' ? 'up' : 'down'">{{ o.side === 'buy' ? 'شراء' : 'بيع' }}</td>
-            <td class="num">{{ money(o.price) }}</td><td class="num">{{ qty(o.qty) }}</td><td class="num">{{ qty(o.filled_qty) }}</td>
-            <td class="num muted">{{ o.side === 'buy' ? money(o.reserved_amount) : qty(o.qty - o.filled_qty) + ' سهم' }}</td>
-            <td><button class="ghost" @click="cancel(o.id)">إلغاء</button></td>
+            <template v-if="edit.id === o.id">
+              <td><input v-model="edit.price" class="cellin" type="number" min="0.01" step="0.01" dir="ltr" title="السعر الجديد" /></td>
+              <td><input v-model="edit.qty" class="cellin" type="number" min="1" step="1" dir="ltr" title="الكمية المتبقية الجديدة" /></td>
+              <td class="num">{{ qty(o.filled_qty) }}</td>
+              <td class="muted">{{ validUntil(o) }}</td>
+              <td class="acts"><button class="primary small" @click="saveEdit()">حفظ</button><button class="ghost" @click="edit.id = null">تراجع</button></td>
+            </template>
+            <template v-else>
+              <td class="num">{{ money(o.price) }}</td><td class="num">{{ qty(o.qty) }}</td><td class="num">{{ qty(o.filled_qty) }}</td>
+              <td class="muted">{{ validUntil(o) }} <small class="num">· {{ o.side === 'buy' ? money(o.reserved_amount) : qty(o.qty - o.filled_qty) + ' سهم' }}</small></td>
+              <td class="acts"><button v-if="o.price != null" class="ghost" @click="startEdit(o)">تعديل</button><button class="ghost" @click="cancel(o.id)">إلغاء</button></td>
+            </template>
           </tr>
           <tr v-if="!state.orders.length"><td colspan="7" class="empty">لا توجد أوامر مفتوحة</td></tr>
         </tbody>
@@ -543,14 +576,23 @@ onMounted(async () => {
       <section class="panel">
         <h2>أوامري المفتوحة <small>الأوامر التي لم تُنفذ كاملة بعد</small></h2>
         <div class="scroll"><table>
-        <thead><tr><th>السهم</th><th>الاتجاه</th><th>السعر</th><th>الكمية</th><th>المنفّذ</th><th>المحجوز له</th><th></th></tr></thead>
+        <thead><tr><th>السهم</th><th>الاتجاه</th><th>السعر</th><th>الكمية</th><th>المنفّذ</th><th>الصلاحية · المحجوز</th><th></th></tr></thead>
         <tbody>
           <tr v-for="o in state.orders" :key="o.id">
             <td class="num">{{ o.symbol }}</td>
             <td :class="o.side === 'buy' ? 'up' : 'down'">{{ o.side === 'buy' ? 'شراء' : 'بيع' }}</td>
-            <td class="num">{{ money(o.price) }}</td><td class="num">{{ qty(o.qty) }}</td><td class="num">{{ qty(o.filled_qty) }}</td>
-            <td class="num muted">{{ o.side === 'buy' ? money(o.reserved_amount) : qty(o.qty - o.filled_qty) + ' سهم' }}</td>
-            <td><button class="ghost" @click="cancel(o.id)">إلغاء</button></td>
+            <template v-if="edit.id === o.id">
+              <td><input v-model="edit.price" class="cellin" type="number" min="0.01" step="0.01" dir="ltr" title="السعر الجديد" /></td>
+              <td><input v-model="edit.qty" class="cellin" type="number" min="1" step="1" dir="ltr" title="الكمية المتبقية الجديدة" /></td>
+              <td class="num">{{ qty(o.filled_qty) }}</td>
+              <td class="muted">{{ validUntil(o) }}</td>
+              <td class="acts"><button class="primary small" @click="saveEdit()">حفظ</button><button class="ghost" @click="edit.id = null">تراجع</button></td>
+            </template>
+            <template v-else>
+              <td class="num">{{ money(o.price) }}</td><td class="num">{{ qty(o.qty) }}</td><td class="num">{{ qty(o.filled_qty) }}</td>
+              <td class="muted">{{ validUntil(o) }} <small class="num">· {{ o.side === 'buy' ? money(o.reserved_amount) : qty(o.qty - o.filled_qty) + ' سهم' }}</small></td>
+              <td class="acts"><button v-if="o.price != null" class="ghost" @click="startEdit(o)">تعديل</button><button class="ghost" @click="cancel(o.id)">إلغاء</button></td>
+            </template>
           </tr>
           <tr v-if="!state.orders.length"><td colspan="7" class="empty">لا توجد أوامر مفتوحة</td></tr>
         </tbody>
